@@ -224,7 +224,10 @@ Cada chunk selado no E2-02 é colocado em **R = 3** réplicas e passa a **`DURAV
 
 ### Lançar o líder e N réplicas
 
-1. Arranca o líder como antes (`executar.bat`). O hub fica à escuta no porto **8765** e o evento `HUB` confirma-o. Se o porto estiver ocupado, o líder recusa arrancar (`ERRO;arranque recusado: hub no porto 8765: Address already in use`). Usa então outro porto: `set TPF_OPCOES=-Dtpf.porto=8766` antes do `executar.bat`, ou `java -Dtpf.porto=8766 -jar target/tpf-lider.jar`.
+1. Arranca o líder como antes (`executar.bat`). O hub fica à escuta no porto **8765** e o evento `HUB` confirma-o. Se o porto estiver ocupado, o líder recusa arrancar (`ERRO;arranque recusado: hub no porto 8765: Address already in use`). Usa então outro porto, de uma destas formas:
+   - escreve `-Dtpf.porto=8766` num ficheiro `opcoes.txt` ao lado do `executar.bat` (fica fora do git e é lido em todos os arranques);
+   - `set TPF_OPCOES=-Dtpf.porto=8766` antes do `executar.bat`;
+   - `java -Dtpf.porto=8766 -jar target/tpf-lider.jar`.
 2. No Discord, um `admin-arquivo` executa **`/replica-token`**. A resposta é efémera (só ele a vê) e traz um token de uso único, válido 10 min.
 3. Quem vai alojar a réplica recebe o token **por fora** (mensagem privada, papel, …) e arranca-a uma vez com ele:
    ```

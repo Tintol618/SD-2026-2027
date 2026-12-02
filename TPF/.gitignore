@@ -20,6 +20,8 @@ selados/
 dados-*/
 *.tmp
 ensaios-*.txt
+# opções locais do executar.bat (por exemplo outro porto)
+opcoes.txt
 
 # registos de execução
 *.log

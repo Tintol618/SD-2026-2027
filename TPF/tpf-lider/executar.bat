@@ -5,9 +5,8 @@ rem  Uso: executar.bat [guildId]      (opcional se o bot estiver num so servidor
 rem       executar.bat --teste        (valida os comandos sem Discord)
 rem       executar.bat --consola      (lider com hub, sem Discord)
 rem  O token vem de DISCORD_TOKEN ou de token.txt nesta pasta.
-rem  Opcoes Java extra em TPF_OPCOES, por exemplo outro porto para o hub:
-rem       set TPF_OPCOES=-Dtpf.porto=8766
-rem       executar.bat
+rem  Opcoes Java extra em TPF_OPCOES ou no ficheiro opcoes.txt (uma linha),
+rem  por exemplo outro porto para o hub:  -Dtpf.porto=8766
 rem ============================================================
 setlocal
 chcp 65001 >nul
@@ -26,6 +25,10 @@ if not exist target\tpf-lider.jar (
     echo A compilar...
     call mvn -q -B package || (echo ERRO a compilar. & goto fim)
 )
+
+rem opcoes locais desta maquina (fora do git), por exemplo -Dtpf.porto=8766
+if not defined TPF_OPCOES if exist opcoes.txt set /p TPF_OPCOES=<opcoes.txt
+if defined TPF_OPCOES echo Opcoes: %TPF_OPCOES%
 
 java -Dstdout.encoding=UTF-8 %TPF_OPCOES% -jar target\tpf-lider.jar %*
 
