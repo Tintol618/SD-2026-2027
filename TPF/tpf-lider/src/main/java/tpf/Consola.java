@@ -31,7 +31,7 @@ final class Consola {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String linha;
         while ((linha = in.readLine()) != null) {
-            String[] p = linha.trim().split("\\s+", 2);
+            String[] p = linha.replace("﻿", "").trim().split("\\s+", 2);   // sem o BOM que alguns terminais enviam
             try {
                 switch (p[0]) {
                     case "" -> { }
