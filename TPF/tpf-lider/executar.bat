@@ -3,7 +3,11 @@ rem ============================================================
 rem  tpf-lider - compila (Maven) e arranca o LeaderBot
 rem  Uso: executar.bat [guildId]      (opcional se o bot estiver num so servidor)
 rem       executar.bat --teste        (valida os comandos sem Discord)
+rem       executar.bat --consola      (lider com hub, sem Discord)
 rem  O token vem de DISCORD_TOKEN ou de token.txt nesta pasta.
+rem  Opcoes Java extra em TPF_OPCOES, por exemplo outro porto para o hub:
+rem       set TPF_OPCOES=-Dtpf.porto=8766
+rem       executar.bat
 rem ============================================================
 setlocal
 chcp 65001 >nul
@@ -23,7 +27,7 @@ if not exist target\tpf-lider.jar (
     call mvn -q -B package || (echo ERRO a compilar. & goto fim)
 )
 
-java -Dstdout.encoding=UTF-8 -jar target\tpf-lider.jar %*
+java -Dstdout.encoding=UTF-8 %TPF_OPCOES% -jar target\tpf-lider.jar %*
 
 :fim
 endlocal

@@ -18,6 +18,8 @@ catalogo.txt
 replicas.txt
 selados/
 dados-*/
+*.tmp
+ensaios-*.txt
 
 # registos de execução
 *.log

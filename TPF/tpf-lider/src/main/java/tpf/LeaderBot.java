@@ -29,25 +29,35 @@ import java.util.Set;
 //   Sprint E2-01: validação dos argumentos e respostas provisórias.
 //   Sprint E2-02: caminho de escrita local. /registar, as mensagens em #arquivo e a /rajada passam todos por
 //   Arquivo.registar (LSN, registos.log com fsync, chunk aberto, selagem cifrada em selados/).
-//   /estado, /config, /recuperar, /replica-token e /replica-remover mantêm a resposta provisória.
+//   Sprint E2-03: hub pub/sub (WebSocket, porto 8765) no mesmo processo; réplicas registadas com
+//   /replica-token e autenticadas por Ed25519; cada chunk selado é colocado em R réplicas (Replicador).
+//   /estado, /replica-token e /replica-remover passam a funcionar; /config e /recuperar mantêm a resposta
+//   provisória.
 //
 // Uso: LeaderBot [guildId]             (token em DISCORD_TOKEN ou no ficheiro token.txt; ver README.md)
-//      LeaderBot --teste               (validação dos comandos, chunk e cifra, sem Discord)
+//      LeaderBot --teste               (validação dos comandos, chunk, cifra e replicação, sem Discord)
 //      LeaderBot --verificar           (abre todos os chunks de selados/ e compara-os com registos.log)
 //      LeaderBot --simular <n> <ms>    (n registos sintéticos pelo caminho de escrita, sem Discord)
+//      LeaderBot --consola             (líder com hub mas sem Discord: comandos na consola)
 public class LeaderBot extends ListenerAdapter {
     static final String CANAL = System.getProperty("tpf.canal", "arquivo");
     static final String PAPEL_ADMIN = System.getProperty("tpf.papel", "admin-arquivo");
     static final Set<String> SO_ADMIN = Set.of("config", "replica-token", "replica-remover", "rajada");
     static final Path EVENTOS = Paths.get("eventos-lider.txt");
 
+    static Lider lider;
     static Arquivo arquivo;
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--teste")) {
             boolean a = ComandosTeste.correr();
             boolean b = ChunkCryptoTeste.correr();
-            System.exit(a && b ? 0 : 1);
+            boolean c = ReplicacaoTeste.correr();
+            System.exit(a && b && c ? 0 : 1);
+        }
+        if (args.length == 1 && args[0].equals("--consola")) {
+            Consola.correr();
+            System.exit(0);
         }
         if (args.length == 1 && args[0].equals("--verificar")) {
             System.exit(Verificar.verificar() ? 0 : 1);
@@ -76,15 +86,17 @@ public class LeaderBot extends ListenerAdapter {
             }
         }
 
-        // o arquivo abre antes do Discord: sem master.key válida ou com registos.log inconsistente não se arranca
+        // o arquivo e o hub abrem antes do Discord: sem master.key válida, com registos.log inconsistente
+        // ou com o porto do hub ocupado não se arranca
         try {
-            arquivo = Arquivo.abrir(LeaderBot::evento);
+            lider = Lider.arrancar(LeaderBot::evento);
+            arquivo = lider.arquivo;
         } catch (Exception e) {
             evento("ERRO", "arranque recusado: " + e.getMessage());
             System.exit(4);
             return;
         }
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> arquivo.fechar(), "paragem"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> lider.fechar(), "paragem"));
 
         // GUILD_MESSAGES para receber as mensagens dos canais; MESSAGE_CONTENT (intent privilegiado,
         // ativado no Developer Portal) para ler o seu conteúdo
@@ -192,6 +204,33 @@ public class LeaderBot extends ListenerAdapter {
                 rajada(n, intervalo, quem, canal, event.getChannel());
                 break;
             }
+            case "estado":
+                event.reply(lider.estado()).queue();
+                break;
+            case "replica-token": {
+                // efémera: só quem executou o comando vê o token; o token não vai para os eventos
+                String t = lider.gerarToken();
+                evento("TOKEN", "gerado por " + quem + " (válido " + Wire.TOKEN_VALIDADE_MS / 60000 + " min, uso único)");
+                event.reply("🔑 Token de uso único, válido durante " + Wire.TOKEN_VALIDADE_MS / 60000 + " min:\n`" + t
+                        + "`\nEntrega-o a quem vai arrancar a réplica:\n`replica.bat <id> ws://<ip-do-líder>:" + Wire.PORTO
+                        + " <quotaBytes> " + t + "`").setEphemeral(true).queue();
+                break;
+            }
+            case "replica-remover": {
+                String id = opcoes.get("id").trim();
+                try {
+                    if (lider.remover(id)) {
+                        evento("REMOVIDA", id + " por " + quem + " (chave revogada, fora da colocação)");
+                        event.reply("🗑️ Réplica `" + id + "` removida: chave revogada, desligada e fora da colocação."
+                                + " As cópias que tinha serão tratadas no próximo sprint.").queue();
+                    } else {
+                        event.reply("❓ Não há nenhuma réplica `" + id + "`.").setEphemeral(true).queue();
+                    }
+                } catch (IOException e) {
+                    event.reply("❌ Não foi possível remover `" + id + "`: " + e.getMessage()).setEphemeral(true).queue();
+                }
+                break;
+            }
             default:
                 event.reply(resposta).queue();
         }
@@ -253,7 +292,7 @@ public class LeaderBot extends ListenerAdapter {
                 return "`/registar` recebido: texto=«" + resumo(texto, 200) + "»";
             }
             case "estado":
-                return "`/estado` recebido — ainda não implementado";
+                return "`/estado` recebido";
             case "config": {
                 if (!"r".equals(sub)) throw new IllegalArgumentException("`/config`: subcomando desconhecido (usa `/config r <n>`).");
                 long r = inteiro(o, "n", 1, 1000);
@@ -266,13 +305,13 @@ public class LeaderBot extends ListenerAdapter {
                 return "`/recuperar` recebido: de=" + de + ", ate=" + ate + " — ainda não implementado";
             }
             case "replica-token":
-                return "`/replica-token` recebido — ainda não implementado";
+                return "`/replica-token` recebido";
             case "replica-remover": {
                 String id = obrigatorio(o, "id").trim();
                 if (!id.matches("[A-Za-z0-9_-]{1,32}")) {
                     throw new IllegalArgumentException("`/replica-remover`: id=«" + resumo(id, 40) + "» inválido (letras, dígitos, - e _, até 32).");
                 }
-                return "`/replica-remover` recebido: id=" + id + " — ainda não implementado";
+                return "`/replica-remover` recebido: id=" + id;
             }
             case "rajada": {
                 long n = inteiro(o, "n", 1, 100_000);

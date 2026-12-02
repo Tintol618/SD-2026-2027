@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E2-03 · Réplicas</title>
+<style>
+:root{
+  --bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mut:#5d6677;--line:#d8dde6;--soft:#eef1f6;
+  --lider:#3b5bdb;--hub:#7048e8;--viva:#2b8a3e;--susp:#e67700;--morta:#c92a2a;
+  --store:#1971c2;--ack:#2f9e44;--rej:#e03131;--hb:#adb5bd;--auth:#9c36b5;--dur:#0c8599;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--mut:#9aa3b2;--line:#2e3542;--soft:#232a35;
+  --lider:#748ffc;--hub:#9775fa;--viva:#51cf66;--susp:#ffa94d;--morta:#ff6b6b;
+  --store:#4dabf7;--ack:#69db7c;--rej:#ff8787;--hb:#5c6370;--auth:#da77f2;--dur:#3bc9db;}}
+:root[data-theme="dark"]{
+  --bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--mut:#9aa3b2;--line:#2e3542;--soft:#232a35;
+  --lider:#748ffc;--hub:#9775fa;--viva:#51cf66;--susp:#ffa94d;--morta:#ff6b6b;
+  --store:#4dabf7;--ack:#69db7c;--rej:#ff8787;--hb:#5c6370;--auth:#da77f2;--dur:#3bc9db;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 16px 8px;max-width:1240px;margin:auto}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:0 0 10px}
+p.sub{margin:0;color:var(--mut)}
+main{max-width:1240px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button,.btn{font:inherit;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:6px 11px;cursor:pointer}
+.tabs button.on{background:var(--lider);color:#fff;border-color:var(--lider)}
+.btn:hover{border-color:var(--lider)}
+.btn.prim{background:var(--lider);color:#fff;border-color:var(--lider)}
+.btn.warn{border-color:var(--morta);color:var(--morta)}
+.btn:disabled{opacity:.45;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.ctl label{color:var(--mut);font-size:13px;display:flex;gap:6px;align-items:center}
+svg{width:100%;height:auto;display:block}
+.mono{font-family:var(--mono);font-size:12.5px}
+#log{height:300px;overflow:auto;font-family:var(--mono);font-size:12px;background:var(--soft);border-radius:8px;padding:8px}
+#log div{white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
+th{color:var(--mut);font-weight:600}
+.pill{display:inline-block;border-radius:99px;padding:0 8px;font-size:12px;color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.rep-ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
+.rep-ctl .card{padding:8px 10px}
+.rep-ctl b{font-family:var(--mono)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;padding:8px 10px 8px 40px;position:relative;border-radius:8px;margin-bottom:6px;background:var(--soft)}
+.steps li::before{content:counter(s);position:absolute;left:10px;top:8px;width:22px;height:22px;border-radius:50%;background:var(--lider);color:#fff;font-size:12px;display:grid;place-items:center}
+.steps li.on{outline:2px solid var(--auth)}
+.qa details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:8px;background:var(--soft)}
+.qa summary{cursor:pointer;font-weight:600}
+code{font-family:var(--mono);font-size:.92em;background:var(--soft);padding:0 4px;border-radius:4px}
+.hide{display:none}
+.bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:4px 0}
+.bar>span{display:block;height:100%}
+.kpi{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.kpi b{color:var(--ink);font-size:16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sprint E2-03 · Réplicas, colocação e escrita replicada</h1>
+  <p class="sub">O líder (com o hub pub/sub) envia cada chunk selado a R = 3 réplicas voluntárias. A simulação usa SHA-256 real (WebCrypto), as mesmas fórmulas do código e os mesmos tempos (HB 2 s, SUSPEITA 6 s, MORTA 10 s, ACK_TIMEOUT 4 s).</p>
+</header>
+<main>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="sim">Simulador</button>
+    <button data-tab="proto">Registo e autenticação</button>
+    <button data-tab="place">Colocação (α)</button>
+    <button data-tab="qa">Porquês (defesa)</button>
+  </div>
+
+  <!-- ============================ SIMULADOR ============================ -->
+  <section id="tab-sim" class="grid">
+    <div class="card">
+      <div class="ctl">
+        <button class="btn prim" id="bNova">+ réplica (com token)</button>
+        <label>quota <select id="sQuota"><option value="8">8 MB</option><option value="6">6 MB</option><option value="4">4 MB</option><option value="2">2 MB</option><option value="0.005">5 KB (minúscula)</option></select></label>
+        <button class="btn prim" id="bSelar">selar 1 chunk</button>
+        <button class="btn" id="bRajada">rajada (5 chunks)</button>
+        <button class="btn warn" id="bLider">desligar líder</button>
+        <label>velocidade <select id="sVel"><option value="1">×1</option><option value="2" selected>×2</option><option value="4">×4</option></select></label>
+      </div>
+      <svg id="cena" viewBox="0 0 760 430" aria-label="Líder, hub e réplicas"></svg>
+      <div class="legend">
+        <span><i style="background:var(--auth)"></i>OLA / DESAFIO / PROVA / OK</span>
+        <span><i style="background:var(--hb)"></i>HB</span>
+        <span><i style="background:var(--store)"></i>STORE</span>
+        <span><i style="background:var(--ack)"></i>ACK</span>
+        <span><i style="background:var(--rej)"></i>ACK rejeitado / ERRO</span>
+      </div>
+      <div class="rep-ctl" id="repCtl"></div>
+    </div>
+    <div style="display:grid;gap:14px;min-width:0">
+      <div class="card">
+        <h2>Catálogo do líder <span class="mono" style="color:var(--mut);font-weight:400">catalogo.txt</span></h2>
+        <div class="kpi" id="kpi"></div>
+        <div style="overflow:auto;max-height:230px;margin-top:6px"><table id="cat"><thead><tr><th>chunkId</th><th>cópias</th><th>estado</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Eventos do líder e das réplicas</h2>
+        <div id="log"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ PROTOCOLO ============================ -->
+  <section id="tab-proto" class="grid hide">
+    <div class="card">
+      <h2>1.º registo: token + desafio-resposta Ed25519</h2>
+      <svg id="seq" viewBox="0 0 640 470"></svg>
+      <div class="ctl" style="margin-top:8px">
+        <button class="btn" id="pAnt">◀ anterior</button>
+        <button class="btn prim" id="pSeg">seguinte ▶</button>
+        <label><input type="checkbox" id="pMal"> atacante: assina com outra chave</label>
+      </div>
+    </div>
+    <div class="card">
+      <ol class="steps" id="passos">
+        <li><b>/replica-token</b> (só <code>admin-arquivo</code>): o líder gera 24 bytes de <code>SecureRandom</code>. A resposta é <b>efémera</b>. O token é entregue <b>por fora</b> a quem vai alojar a réplica e nunca passa pelo hub antes do <code>OLA</code>.</li>
+        <li>A réplica gera o par Ed25519 em <code>dados-&lt;id&gt;/</code> e envia <code>OLA;id;chavePública;token</code>. O hub confirma que o token existe, não foi usado e tem menos de 10 min, mas <b>ainda não o consome</b>.</li>
+        <li>O hub responde <code>DESAFIO;nonce</code>: 32 bytes novos nesta ligação, válidos para <b>uma</b> tentativa.</li>
+        <li>A réplica assina <code>"tpf-registo|" + id + "|" + nonce</code> com a chave privada e envia <code>PROVA;id;assinatura</code>.</li>
+        <li>O hub verifica a assinatura com a chave do <code>OLA</code>. Se for válida, <b>só agora</b> consome o token e grava <code>id;chave</code> em <code>replicas.txt</code> (escrita atómica). Responde <code>OK</code>.</li>
+        <li>Já <code>AUTENTICADA</code>, a réplica faz <code>SUB tpf-r-id</code> e <code>SUB tpf-ctl</code>, publica o <code>INVENTARIO</code> e começa os <code>HB</code>. Nas ligações seguintes basta <code>OLA;id</code> + desafio.</li>
+      </ol>
+      <p style="color:var(--mut);font-size:13px;margin-top:10px">Estado de cada ligação: <code>NOVA → DESAFIADA → AUTENTICADA</code>. Qualquer mensagem fora de ordem (SUB/PUB antes da PROVA, segundo OLA, PROVA sem desafio, tópico de outra réplica) dá <code>ERRO</code> e a ligação é desligada.</p>
+    </div>
+  </section>
+
+  <!-- ============================ COLOCAÇÃO ============================ -->
+  <section id="tab-place" class="grid hide">
+    <div class="card">
+      <h2>Rendezvous hashing ponderado</h2>
+      <p>Para cada par (chunk, réplica): <code>u</code> = primeiros 53 bits de <code>SHA-256(chunkId|replicaId)</code> → <code>(v+0.5)/2^53</code>.<br>
+      Pontuação = <code>livre^α / −ln(u)</code>. As R maiores ganham, e réplicas com <code>livre &lt; tamanho + MARGEM_BYTES</code> nem entram.</p>
+      <div class="ctl"><label>α <input type="range" id="alfa" min="0" max="2" step="0.25" value="1"> <b id="alfaV" class="mono">1.00</b></label>
+        <button class="btn" id="bDist">medir com 4 000 chunkId</button></div>
+      <svg id="dist" viewBox="0 0 620 260"></svg>
+      <p style="color:var(--mut);font-size:13px">Quotas 8, 2, 4 e 6 MB (experiência 5). Barras: fração em que cada réplica é a <b>1.ª escolha</b>. Traço: o esperado, <code>livre^α / Σ livre^α</code>.</p>
+    </div>
+    <div class="card">
+      <h2>Um chunk, passo a passo</h2>
+      <div class="ctl"><button class="btn prim" id="bUm">novo chunkId</button></div>
+      <div id="um" class="mono" style="overflow:auto"></div>
+      <p style="color:var(--mut);font-size:13px;margin-top:10px">Para o mesmo chunk e o mesmo espaço livre, a escolha é sempre a mesma. Não há aleatoriedade, só hash. A probabilidade de ganhar é proporcional ao peso <code>livre^α</code>.</p>
+    </div>
+  </section>
+
+  <!-- ============================ PORQUÊS ============================ -->
+  <section id="tab-qa" class="card qa hide">
+    <details open><summary>Porque é que é preciso token, se já há Ed25519?</summary><p>O Ed25519 prova que quem liga tem a chave privada, mas qualquer pessoa gera um par. O token é a <b>autorização</b> do administrador para aceitar uma chave nova. Se for intercetado nos 10 min, um atacante pode registar uma réplica sua (que só recebe bytes cifrados), e a legítima é recusada com «token já usado». O roubo fica visível e resolve-se com <code>/replica-remover</code>.</p></details>
+    <details><summary>Porque é que a réplica assina o id e o prefixo, e não só o nonce?</summary><p>O <b>id</b> prende a assinatura a uma identidade. O <b>prefixo</b> <code>tpf-registo|</code> separa domínios, para que uma assinatura feita para outro protocolo não sirva aqui. O <b>nonce</b> novo em cada ligação impede repetir uma PROVA antiga.</p></details>
+    <details><summary>Porque é que a escolha e a reserva estão na mesma secção sincronizada?</summary><p>Sem isso, dois chunks selados ao mesmo tempo podiam ler o mesmo espaço livre e escolher a mesma réplica, ultrapassando a quota. Com <code>reserveAndChoose</code> atómica, o segundo já vê o espaço reservado pelo primeiro.</p></details>
+    <details><summary>Porque é que DURAVEL exige W_MIN e a maioria de R?</summary><p>A maioria (⌊R/2⌋+1) acompanha R: 2 com R = 3, 3 com R = 5. O W_MIN = 2 impede que um R pequeno deixe um chunk «durável» com uma só cópia. W = 1 perdia dados com uma falha, e exigir R confirmações tornava cada escrita refém da réplica mais lenta.</p></details>
+    <details><summary>Porque é que aqui a maioria não é um quórum de consistência?</summary><p>Há um único escritor (o líder) e os chunks são imutáveis e identificados pelo hash. Não há versões a reconciliar, porque qualquer cópia com o SHA-256 certo é a cópia. A maioria mede só a <b>durabilidade</b>.</p></details>
+    <details><summary>Qual é o efeito de α?</summary><p>α = 0: uniforme (o livre só filtra). α = 1: proporcional ao espaço livre. α = 2: concentra nas réplicas grandes. Experimenta no separador «Colocação».</p></details>
+    <details><summary>Porque é que o ACK só sai depois do ATOMIC_MOVE?</summary><p>O ACK é a promessa de que a cópia existe e conta para DURAVEL. Antes da gravação seria uma mentira em caso de falha, e uma escrita não atómica podia deixar um ficheiro truncado com o nome certo.</p></details>
+    <details><summary>Porque é que o líder usa o id da ligação e não o do ACK?</summary><p>O id escrito na mensagem é só texto. O da ligação foi provado com a chave privada. Experimenta o botão «ACK com o id de r1» no simulador: é rejeitado.</p></details>
+  </section>
+</main>
+
+<script>
+"use strict";
+// ------------------------------------------------------------ parâmetros (iguais ao Wire)
+const HB=2000, SUSP=6000, MORTA=10000, ACK_TO=4000, MAX_RONDAS=3, R=3, MARGEM=65536, BMIN=1000, BMAX=30000;
+const W = Math.max(2, Math.floor(R/2)+1);
+const TAM = 8208;                                         // .bin de um chunk de 8 KB + tag
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+async function sha(s){ return crypto.subtle.digest("SHA-256", typeof s==="string"?enc.encode(s):s); }
+async function u(chunk,id){                               // primeiros 53 bits → (v+0.5)/2^53
+  const h = new Uint8Array(await sha(chunk+"|"+id));
+  let v = 0n; for(let i=0;i<8;i++) v=(v<<8n)|BigInt(h[i]); v>>=11n;
+  return (Number(v)+0.5)/2**53;
+}
+async function choose(chunk,tam,count,cands,excl,alfa=1){
+  const ok = cands.filter(c=>!excl.has(c.id) && c.livre>=tam+MARGEM);
+  const s = await Promise.all(ok.map(async c=>({id:c.id, p:(alfa===0?1:Math.pow(c.livre,alfa))/-Math.log(await u(chunk,c.id))})));
+  s.sort((a,b)=>b.p-a.p || a.id.localeCompare(b.id));
+  return s.slice(0,count).map(x=>x.id);
+}
+
+// ------------------------------------------------------------ relógio simulado
+let vel = 2, simT = 0, last = performance.now();
+const timers = [];
+function after(ms, f){ timers.push({t: simT+ms, f}); }
+function tick(now){
+  simT += (now-last)*vel; last = now;
+  for(let i=timers.length-1;i>=0;i--) if(timers[i].t<=simT){ const f=timers[i].f; timers.splice(i,1); f(); }
+  anim(now);
+}
+
+// ------------------------------------------------------------ estado
+const reps = [];          // {id,quota,usados,res,estado,lastHb,proc,lig,falha,files:Set,backoff,proxTent}
+const cat = [];           // {id,tam,copias:Set,estado,tentadas:Set,aguardam:Set,ronda}
+let liderOn = true, nRep = 0, nChunk = 0;
+const MB = 1024*1024;
+function log(quem, tipo, txt){
+  const d = document.createElement("div");
+  const cor = {ERRO:"--rej","ACK-REJEITADO":"--rej",DURAVEL:"--dur",ACK:"--ack",STORE:"--store",ESTADO:"--susp",SUBREPLICADO:"--susp",RONDA:"--susp",QUOTA:"--rej",LIGADA:"--auth",REPLICA:"--auth",RELIGAR:"--mut"}[tipo]||"--mut";
+  d.innerHTML = `<span style="color:var(--mut)">${(simT/1000).toFixed(1).padStart(6)}s</span> <b>${quem}</b> <span style="color:var(${cor})">${tipo}</span> ${txt}`;
+  const L = document.getElementById("log"); L.appendChild(d); L.scrollTop = L.scrollHeight;
+}
+const short = id => id.slice(0,8)+"…";
+
+// ------------------------------------------------------------ desenho
+const NS="http://www.w3.org/2000/svg", svg=document.getElementById("cena");
+const LX=150, LY=215;
+function el(n,a,p=svg){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); p.appendChild(e); return e; }
+function posRep(i,n){ const top=40, h=350; const y = n===1? LY : top + i*(h/(Math.max(n-1,1))); return {x:600,y}; }
+const dots = [];
+function enviar(de, para, cor, depois, ms=650){       // de/para: "L" ou id de réplica
+  dots.push({de, para, cor, t0: simT, ms, depois});
+}
+function xy(q){ if(q==="L") return {x:LX+70,y:LY}; const i=reps.findIndex(r=>r.id===q); return i<0?{x:LX,y:LY}:posRep(i,reps.length); }
+function anim(){
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  // líder
+  el("rect",{x:LX-110,y:LY-95,width:180,height:190,rx:14,fill:"none",stroke:liderOn?css("--lider"):css("--morta"),"stroke-width":2,"stroke-dasharray":liderOn?"":"6 5"});
+  el("text",{x:LX-20,y:LY-72,"text-anchor":"middle","font-weight":700,fill:css("--ink"),"font-size":14}).textContent = liderOn?"Líder":"Líder (desligado)";
+  const caixas=[["PubSubHub :8765","--hub"],["Replicador","--lider"],["ReplicaRegistry","--lider"],["Catalog","--dur"]];
+  caixas.forEach(([t,c],i)=>{ el("rect",{x:LX-95,y:LY-55+i*36,width:150,height:28,rx:7,fill:css("--soft"),stroke:css(c)});
+    el("text",{x:LX-20,y:LY-36+i*36,"text-anchor":"middle",fill:css("--ink"),"font-size":12,"font-family":"monospace"}).textContent=t; });
+  // ligações
+  reps.forEach((r,i)=>{ const p=posRep(i,reps.length);
+    el("line",{x1:LX+70,y1:LY,x2:p.x-70,y2:p.y,stroke:css(r.lig?"--line":"--soft"),"stroke-width":r.lig?2:1,"stroke-dasharray":r.lig?"":"4 5"}); });
+  // réplicas
+  reps.forEach((r,i)=>{ const p=posRep(i,reps.length); const cor = r.estado==="VIVA"?"--viva":r.estado==="SUSPEITA"?"--susp":"--morta";
+    el("rect",{x:p.x-70,y:p.y-27,width:150,height:54,rx:10,fill:css("--card"),stroke:css(cor),"stroke-width":2.2,opacity:r.proc?1:.55});
+    el("circle",{cx:p.x-55,cy:p.y-12,r:5,fill:css(cor)});
+    el("text",{x:p.x-44,y:p.y-8,fill:css("--ink"),"font-size":13,"font-weight":700,"font-family":"monospace"}).textContent = r.id+(r.falha?" ⚠":"");
+    el("text",{x:p.x+75,y:p.y-8,"text-anchor":"end",fill:css(cor),"font-size":11,"font-weight":700}).textContent = r.estado;
+    const fr = Math.min(1,(r.usados+r.res)/r.quota);
+    el("rect",{x:p.x-60,y:p.y+1,width:130,height:7,rx:3,fill:css("--soft")});
+    el("rect",{x:p.x-60,y:p.y+1,width:130*Math.min(1,r.usados/r.quota),height:7,rx:3,fill:css("--store")});
+    if(r.res>0) el("rect",{x:p.x-60+130*Math.min(1,r.usados/r.quota),y:p.y+1,width:130*(fr-Math.min(1,r.usados/r.quota)),height:7,fill:css("--susp")});
+    el("text",{x:p.x-60,y:p.y+21,fill:css("--mut"),"font-size":10.5}).textContent =
+      (r.proc? (r.lig? `${r.files.size} chunks · ${(r.usados/1024).toFixed(0)}/${(r.quota/1024).toFixed(0)} KB`
+        : r.proxTent>simT ? `religa em ${((r.proxTent-simT)/1000).toFixed(1)} s` : "a ligar: OLA → DESAFIO → PROVA") : "processo parado");
+  });
+  // mensagens a voar
+  for(let i=dots.length-1;i>=0;i--){ const d=dots[i]; const k=(simT-d.t0)/d.ms;
+    if(k>=1){ dots.splice(i,1); d.depois&&d.depois(); continue; }
+    const a=xy(d.de), b=xy(d.para); el("circle",{cx:a.x+(b.x-a.x)*k, cy:a.y+(b.y-a.y)*k, r:5.5, fill:css(d.cor)}); }
+}
+
+// ------------------------------------------------------------ réplicas
+function novaReplica(){
+  if(!liderOn){ log("líder","ERRO","hub desligado: não há /replica-token"); return; }
+  const id = "r"+(++nRep), q = parseFloat(document.getElementById("sQuota").value)*MB;
+  const r = {id, quota:Math.round(q), usados:0, res:0, estado:"MORTA", lastHb:-1, proc:true, lig:false, falha:false, files:new Set(), backoff:BMIN, proxTent:0, token:true};
+  reps.push(r); log("líder","TOKEN",`gerado para ${id} (efémero, 10 min)`); desenharControlo(); ligar(r);
+}
+function ligar(r){
+  if(!r.proc) return;
+  if(!liderOn){ falhaLigacao(r); return; }
+  enviar(r.id,"L","--auth",()=>{ if(!liderOn) return falhaLigacao(r);
+    enviar("L",r.id,"--auth",()=>{                          // DESAFIO
+      enviar(r.id,"L","--auth",()=>{                        // PROVA
+        if(!liderOn) return falhaLigacao(r);
+        if(r.token){ log("hub","REPLICA",`${r.id} registada em replicas.txt (token consumido só agora)`); r.token=false; }
+        r.lig=true; r.backoff=BMIN; log("hub","LIGADA",`${r.id} autenticada (Ed25519)`);
+        enviar("L",r.id,"--auth",()=>{ log(r.id,"LIGADO","SUB tpf-r-"+r.id+" · SUB tpf-ctl");
+          enviar(r.id,"L","--hb",()=>{ inventario(r); hb(r); }); });
+      });
+    });
+  });
+}
+function falhaLigacao(r){
+  r.lig=false; const espera=r.backoff; r.backoff=Math.min(r.backoff*2,BMAX); r.proxTent=simT+espera;
+  log(r.id,"RELIGAR",espera+" ms"); after(espera,()=>ligar(r));
+}
+function inventario(r){
+  const emCat = cat.filter(c=>c.copias.has(r.id)).length;
+  log("líder","INVENTARIO",`${r.id} chunks=${r.files.size};confirmadosNoCatalogo=${emCat}`);
+}
+function hb(r){
+  if(!r.proc || !r.lig || !liderOn) return;
+  enviar(r.id,"L","--hb",()=>{ if(!liderOn||!r.lig) return; r.lastHb=simT; mudar(r,"VIVA"); });
+  after(HB,()=>hb(r));
+}
+function mudar(r,e){ if(r.estado!==e){ log("líder","ESTADO",`${r.id} ${r.estado} -> ${e}`); r.estado=e; } }
+function detetor(){
+  for(const r of reps){ if(r.lastHb<0) continue; const dt=simT-r.lastHb;
+    mudar(r, dt<=SUSP?"VIVA":dt<=MORTA?"SUSPEITA":"MORTA"); }
+  after(500,detetor);
+}
+function matar(r){ r.proc=false; r.lig=false; log(r.id,"DESLIGADO","processo terminado (kill)"); desenharControlo(); }
+function relancar(r){ r.proc=true; r.backoff=BMIN; log(r.id,"ARRANQUE","só OLA;"+r.id+" (já registada)"); ligar(r); desenharControlo(); }
+function ackAlheio(r){
+  const c = cat.find(x=>x.copias.size>0); if(!c||!r.lig) return;
+  const outra = [...c.copias][0]===r.id ? "r9" : [...c.copias][0];
+  enviar(r.id,"L","--rej",()=>log("líder","ACK-REJEITADO",`${short(c.id)} ${r.id} id-da-mensagem=${outra}-diferente-do-da-ligacao`));
+}
+
+// ------------------------------------------------------------ escrita replicada
+async function selar(){
+  if(!liderOn){ log("líder","ERRO","líder desligado"); return; }
+  const id = hex(await sha(crypto.getRandomValues(new Uint8Array(32))));
+  const c = {id, tam:TAM, copias:new Set(), estado:"SELADO", tentadas:new Set(), aguardam:new Set(), ronda:0, n:++nChunk};
+  cat.push(c); log("líder","SELADO",`${short(id)} (#${c.n}) → catálogo como SELADO`); ronda(c); tabela();
+}
+async function ronda(c){
+  c.ronda++; if(c.ronda>1) log("líder","RONDA",`${short(c.id)} ${c.ronda}`);
+  const falta = R - c.copias.size;
+  const cands = reps.filter(r=>r.estado!=="MORTA").map(r=>({id:r.id, livre:r.quota-r.usados-r.res}));
+  const esc = await choose(c.id, c.tam, falta, cands, c.tentadas);       // escolha…
+  for(const id of esc) reps.find(r=>r.id===id).res += c.tam;            // …e reserva, no mesmo passo
+  if(esc.length<falta) log("líder","SUBREPLICADO",`${short(c.id)} ${c.copias.size+esc.length}/${R}`);
+  for(const id of esc){ c.tentadas.add(id); c.aguardam.add(id); const r=reps.find(x=>x.id===id);
+    log("líder","STORE",`${short(c.id)} -> ${id}`);
+    if(r.lig) enviar("L",id,"--store",()=>store(r,c)); }
+  const k=c.ronda; after(ACK_TO,()=>fimRonda(c,k)); tabela();
+}
+function store(r,c){
+  if(!r.proc) return;
+  if(r.usados + c.tam > r.quota){ log(r.id,"QUOTA",`${short(c.id)} não cabe`); return; }
+  r.files.add(c.id);                                                     // o líder só conta o espaço como usado quando chega o ACK
+  log(r.id,"STORE",`${short(c.id)} gravado (tmp + ATOMIC_MOVE) → só agora ACK`);
+  enviar(r.id,"L", r.falha?"--rej":"--ack", ()=>ack(r,c));
+}
+function ack(r,c){
+  if(!liderOn) return;
+  if(r.falha){ log("líder","ACK-REJEITADO",`${short(c.id)} ${r.id} hash-diferente-do-chunkId`); return; }
+  if(!c.tentadas.has(r.id) || c.copias.has(r.id) || c.copias.size>=R) return;
+  if(c.aguardam.delete(r.id)) r.res -= c.tam;
+  r.usados += c.tam; c.copias.add(r.id);
+  log("líder","ACK",`${short(c.id)} ${r.id} (${c.copias.size}/${R})`);
+  if(c.estado==="SELADO" && c.copias.size>=W){ c.estado="DURAVEL"; log("líder","DURAVEL",`${short(c.id)} (${c.copias.size} ACK ≥ max(W_MIN, maioria) = ${W})`); }
+  tabela();
+}
+function fimRonda(c,k){
+  if(c.ronda!==k || !liderOn) return;
+  for(const id of c.aguardam){ const r=reps.find(x=>x.id===id); if(r) r.res-=c.tam; }
+  c.aguardam.clear();
+  if(c.copias.size>=R) return tabela();
+  if(c.ronda>=MAX_RONDAS){ log("líder","SUBREPLICADO",`${short(c.id)} ${c.copias.size}/${R} (rondas esgotadas)`); return tabela(); }
+  ronda(c);
+}
+function tabela(){
+  const tb = document.querySelector("#cat tbody"); tb.innerHTML="";
+  for(const c of [...cat].reverse()){
+    const tr=document.createElement("tr"); const sub=c.copias.size<R;
+    tr.innerHTML = `<td class="mono">${c.id.slice(0,12)}…</td><td class="mono">${[...c.copias].join(",")||"—"}</td>
+      <td><span class="pill" style="background:var(${c.estado==="DURAVEL"?"--dur":"--susp"})">${c.estado}</span></td>
+      <td style="color:var(--mut);font-size:12px">${sub?`subreplicado ${c.copias.size}/${R}`:"3/3"}</td>`;
+    tb.appendChild(tr); }
+  const d=cat.filter(c=>c.estado==="DURAVEL").length;
+  document.getElementById("kpi").innerHTML = `<span><b>${cat.length}</b> chunks</span><span><b>${cat.length-d}</b> SELADO</span><span><b>${d}</b> DURAVEL</span><span><b>${cat.filter(c=>c.copias.size<R).length}</b> subreplicados</span><span>DURAVEL com <b>${W}</b> ACK</span>`;
+}
+function desligarLider(){
+  liderOn=!liderOn; const b=document.getElementById("bLider");
+  if(!liderOn){ b.textContent="ligar líder"; log("líder","PARAGEM","hub desligado: as réplicas perdem a ligação");
+    for(const r of reps) if(r.proc && r.lig){ log(r.id,"DESLIGADO","hub fechou"); falhaLigacao(r); } }
+  else { b.textContent="desligar líder"; log("líder","HUB","catálogo recarregado de catalogo.txt; à espera das réplicas"); for(const r of reps) r.lastHb=simT; }
+}
+function desenharControlo(){
+  const box=document.getElementById("repCtl"); box.innerHTML="";
+  for(const r of reps){ const d=document.createElement("div"); d.className="card";
+    d.innerHTML=`<b>${r.id}</b> <span style="color:var(--mut);font-size:12px">quota ${(r.quota/1024).toFixed(0)} KB</span><br>`;
+    const b1=document.createElement("button"); b1.className="btn"; b1.textContent=r.proc?"matar":"relançar";
+    b1.onclick=()=>r.proc?matar(r):relancar(r);
+    const b2=document.createElement("button"); b2.className="btn"; b2.textContent=r.falha?"hash certo":"hash errado";
+    b2.onclick=()=>{ r.falha=!r.falha; log(r.id,"FALHA",r.falha?"ACK com hash errado (falha introduzida)":"ACK normal"); desenharControlo(); };
+    const b3=document.createElement("button"); b3.className="btn"; b3.textContent="ACK com id de outra";
+    b3.onclick=()=>ackAlheio(r);
+    [b1,b2,b3].forEach(b=>{ b.style.margin="4px 4px 0 0"; b.style.fontSize="12.5px"; d.appendChild(b); });
+    box.appendChild(d); }
+}
+
+// ------------------------------------------------------------ protocolo (sequência)
+const passosSeq = [
+  {de:"A",para:"L",t:"/replica-token",n:"token (efémero)"},
+  {de:"R",para:"H",t:"OLA;r1;chavePública;token"},
+  {de:"H",para:"R",t:"DESAFIO;nonce (32 B)"},
+  {de:"R",para:"H",t:"PROVA;r1;Ed25519(\"tpf-registo|r1|nonce\")"},
+  {de:"H",para:"R",t:"OK;r1   (token consumido, replicas.txt)"},
+  {de:"R",para:"H",t:"SUB tpf-r-r1 · SUB tpf-ctl · PUB INVENTARIO · HB"},
+];
+let passo = 0;
+function seq(){
+  const s=document.getElementById("seq"); while(s.firstChild) s.removeChild(s.firstChild);
+  const col={A:80,L:250,H:400,R:560}, nomes={A:"admin (Discord)",L:"líder / bot",H:"PubSubHub",R:"réplica r1"};
+  for(const k in col){ el("text",{x:col[k],y:24,"text-anchor":"middle","font-weight":700,fill:css("--ink"),"font-size":13},s).textContent=nomes[k];
+    el("line",{x1:col[k],y1:34,x2:col[k],y2:460,stroke:css("--line"),"stroke-dasharray":"4 4"},s); }
+  const mal=document.getElementById("pMal").checked;
+  passosSeq.forEach((p,i)=>{ if(i>passo) return; const y=70+i*64; const a=col[p.de], b=col[p.para];
+    let cor=css("--auth"), txt=p.t;
+    if(mal && i===3){ txt="PROVA;r1;assinada com OUTRA chave"; cor=css("--rej"); }
+    if(mal && i>=4){ if(i===4){ txt="ERRO;PROVA inválida → desligado (token NÃO consumido)"; cor=css("--rej"); } else return; }
+    if(i===0){ el("line",{x1:a,y1:y,x2:b,y2:y,stroke:cor,"stroke-width":2},s);
+      el("polygon",{points:`${b},${y} ${b-9},${y-5} ${b-9},${y+5}`,fill:cor},s);
+      el("text",{x:(a+b)/2,y:y-8,"text-anchor":"middle",fill:css("--ink"),"font-size":12,"font-family":"monospace"},s).textContent=txt;
+      el("line",{x1:b,y1:y+22,x2:a,y2:y+22,stroke:css("--mut"),"stroke-width":1.5,"stroke-dasharray":"5 4"},s);
+      el("text",{x:(a+b)/2,y:y+38,"text-anchor":"middle",fill:css("--mut"),"font-size":11.5},s).textContent="token entregue por fora → réplica";
+      return; }
+    el("line",{x1:a,y1:y,x2:b,y2:y,stroke:cor,"stroke-width":2},s);
+    el("polygon",{points: b>a? `${b},${y} ${b-9},${y-5} ${b-9},${y+5}` : `${b},${y} ${b+9},${y-5} ${b+9},${y+5}`, fill:cor},s);
+    el("text",{x:Math.min(a,b)+Math.abs(b-a)/2,y:y-8,"text-anchor":"middle",fill:css("--ink"),"font-size":11.5,"font-family":"monospace"},s).textContent=txt;
+  });
+  const estado = passo<2?"NOVA":passo<4?"DESAFIADA":(mal?"desligada":"AUTENTICADA");
+  el("text",{x:400,y:455,"text-anchor":"middle",fill:css("--hub"),"font-size":12.5,"font-weight":700},s).textContent="ligação: "+estado;
+  document.querySelectorAll("#passos li").forEach((li,i)=>li.classList.toggle("on",i===passo));
+}
+
+// ------------------------------------------------------------ colocação
+const Q = [{id:"r8",livre:8*MB},{id:"r2",livre:2*MB},{id:"r4",livre:4*MB},{id:"r6",livre:6*MB}];
+async function distribuicao(){
+  const alfa=parseFloat(document.getElementById("alfa").value), n=4000, cont={r8:0,r2:0,r4:0,r6:0};
+  for(let i=0;i<n;i++){ const c=i.toString(16).padStart(64,"0"); cont[(await choose(c,0,1,Q,new Set(),alfa))[0]]++; }
+  const s=document.getElementById("dist"); while(s.firstChild) s.removeChild(s.firstChild);
+  const tot=Q.reduce((a,q)=>a+(alfa===0?1:Math.pow(q.livre,alfa)),0);
+  Q.forEach((q,i)=>{ const x=70+i*140, f=cont[q.id]/n, e=(alfa===0?1:Math.pow(q.livre,alfa))/tot, h=200;
+    el("rect",{x,y:220-h*f,width:70,height:h*f,rx:5,fill:css("--store")},s);
+    el("line",{x1:x-8,x2:x+78,y1:220-h*e,y2:220-h*e,stroke:css("--susp"),"stroke-width":3},s);
+    el("text",{x:x+35,y:212-h*f,"text-anchor":"middle",fill:css("--ink"),"font-size":13,"font-weight":700},s).textContent=(100*f).toFixed(1)+"%";
+    el("text",{x:x+35,y:242,"text-anchor":"middle",fill:css("--mut"),"font-size":12.5},s).textContent=q.id+" · "+q.livre/MB+" MB"; });
+}
+async function umChunk(){
+  const id = hex(await sha(crypto.getRandomValues(new Uint8Array(16)))), alfa=parseFloat(document.getElementById("alfa").value);
+  const linhas = await Promise.all(Q.map(async q=>{ const uu=await u(id,q.id); const p=(alfa===0?1:Math.pow(q.livre,alfa))/-Math.log(uu); return {q,uu,p}; }));
+  linhas.sort((a,b)=>b.p-a.p);
+  document.getElementById("um").innerHTML = `chunkId ${id.slice(0,24)}…<br><br><table><tr><th>réplica</th><th>u</th><th>−ln(u)</th><th>livre^α</th><th>pontuação</th></tr>`+
+    linhas.map((l,i)=>`<tr style="${i<3?"font-weight:700":""}"><td>${i<3?"✔ ":""}${l.q.id}</td><td>${l.uu.toFixed(4)}</td><td>${(-Math.log(l.uu)).toFixed(4)}</td><td>${(alfa===0?1:Math.pow(l.q.livre/MB,alfa)).toFixed(2)}${alfa===0?"":" (MB)"}</td><td>${(l.p/(alfa===0?1:Math.pow(MB,alfa))).toFixed(3)}</td></tr>`).join("")+
+    `</table><br>R = 3 → escolhidas: <b>${linhas.slice(0,3).map(l=>l.q.id).join(", ")}</b>`;
+}
+
+// ------------------------------------------------------------ ligações da UI
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  ["sim","proto","place","qa"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hide",t!==b.dataset.tab));
+  if(b.dataset.tab==="proto") seq(); if(b.dataset.tab==="place"){ distribuicao(); umChunk(); } });
+document.getElementById("bNova").onclick=novaReplica;
+document.getElementById("bSelar").onclick=selar;
+document.getElementById("bRajada").onclick=()=>{ for(let i=0;i<5;i++) after(i*300,selar); };
+document.getElementById("bLider").onclick=desligarLider;
+document.getElementById("sVel").onchange=e=>vel=parseFloat(e.target.value);
+document.getElementById("pSeg").onclick=()=>{ passo=Math.min(passosSeq.length-1,passo+1); seq(); };
+document.getElementById("pAnt").onclick=()=>{ passo=Math.max(0,passo-1); seq(); };
+document.getElementById("pMal").onchange=seq;
+document.getElementById("alfa").oninput=e=>document.getElementById("alfaV").textContent=parseFloat(e.target.value).toFixed(2);
+document.getElementById("alfa").onchange=()=>{ distribuicao(); umChunk(); };
+document.getElementById("bDist").onclick=distribuicao;
+document.getElementById("bUm").onclick=umChunk;
+
+// arranque: três réplicas de 8, 6 e 4 MB, e um líder à espera
+tabela(); detetor(); last=performance.now(); setInterval(()=>tick(performance.now()), 33);
+const q=document.getElementById("sQuota");
+[["8",0],["6",400],["4",800]].forEach(([v,ms])=>after(ms,()=>{ q.value=v; novaReplica(); q.value="8"; }));
+if(location.hash==="#demo"){ after(6000,selar); after(9000,()=>{ for(let i=0;i<4;i++) after(i*300,selar); }); }
+</script>
+</body>
+</html>
