@@ -27,8 +27,18 @@ final class Arquivo {
         void evento(String tipo, String detalhe);
     }
 
+    // Sprint E2-03: chamado (com o monitor do Arquivo) depois de cada chunk ser gravado em selados/
+    interface AoSelar {
+        void selado(Sealed s, long lsnDe, long lsnAte);
+    }
+
+    // um chunk que já estava em selados/ no arranque
+    record ChunkSelado(String chunkId, long lsnDe, long lsnAte, long tamanho) { }
+
     private final byte[] mk;
     private final Eventos ev;
+    private volatile AoSelar aoSelar;
+    private final List<ChunkSelado> noArranque = new ArrayList<>();
     private final FileChannel log;
     private final ScheduledExecutorService agenda;
 
@@ -53,6 +63,10 @@ final class Arquivo {
     // arranque: master.key, registos.log (continua a numeração), selados/ (último LSN selado) e
     // recolocação no chunk aberto dos registos que ficaram por selar
     static Arquivo abrir(Eventos ev) throws IOException, GeneralSecurityException {
+        return abrir(ev, null);
+    }
+
+    static Arquivo abrir(Eventos ev, AoSelar aoSelar) throws IOException, GeneralSecurityException {
         Wire.validar();
         trancar();
         boolean[] criada = {false};
@@ -63,6 +77,7 @@ final class Arquivo {
         FileChannel ch = FileChannel.open(Wire.REGISTOS, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 StandardOpenOption.APPEND);
         Arquivo a = new Arquivo(mk, ev, ch);
+        a.aoSelar = aoSelar;
         a.ultimoLsn = doLog.isEmpty() ? 0 : doLog.get(doLog.size() - 1).lsn();
 
         // o último LSN selado vem dos próprios chunks: abri-los confirma também que a master.key é a certa
@@ -88,6 +103,7 @@ final class Arquivo {
                 }
                 a.selados++;
                 a.ultimoSelado = Math.max(a.ultimoSelado, rs.get(rs.size() - 1).lsn());
+                a.noArranque.add(new ChunkSelado(id, rs.get(0).lsn(), rs.get(rs.size() - 1).lsn(), Files.size(p)));
             }
         }
 
@@ -218,6 +234,8 @@ final class Arquivo {
             ev.evento("SELADO", "chunkId=" + s.chunkId + ";lsn=" + c.primeiroLsn() + ".." + c.ultimoLsn()
                     + ";registos=" + c.numero() + ";tamanho=" + claro.length + ";cifrado=" + s.cifrado.length
                     + ";motivo=" + motivo);
+            AoSelar l = aoSelar;
+            if (l != null) l.selado(s, c.primeiroLsn(), c.ultimoLsn());   // replicação (E2-03), assíncrona
         } catch (IOException | GeneralSecurityException e) {
             // os registos continuam em registos.log; voltam para um chunk aberto e tenta-se de novo mais tarde
             ev.evento("ERRO", "selagem de lsn=" + c.primeiroLsn() + ".." + c.ultimoLsn() + " falhou: " + e.getMessage());
@@ -226,6 +244,13 @@ final class Arquivo {
             aberto = novo;
             temporizador = agenda.schedule(() -> selarPorTempo(novo), Wire.SELAGEM_MS, TimeUnit.MILLISECONDS);
         }
+    }
+
+    // chunks encontrados em selados/ no arranque, ordenados por LSN
+    List<ChunkSelado> chunksNoArranque() {
+        List<ChunkSelado> l = new ArrayList<>(noArranque);
+        l.sort(java.util.Comparator.comparingLong(ChunkSelado::lsnDe));
+        return l;
     }
 
     synchronized long ultimoLsn() { return ultimoLsn; }
@@ -242,5 +267,17 @@ final class Arquivo {
         } catch (IOException e) {
             ev.evento("ERRO", "fecho de registos.log: " + e.getMessage());
         }
+        destrancar();
+    }
+
+    // liberta o trinco (para um novo arranque no mesmo processo, como nos ensaios)
+    private static synchronized void destrancar() {
+        try {
+            if (trinco != null) trinco.release();
+            if (trincoCanal != null) trincoCanal.close();
+        } catch (IOException ignorado) {
+        }
+        trinco = null;
+        trincoCanal = null;
     }
 }
