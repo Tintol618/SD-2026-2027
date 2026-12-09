@@ -26,6 +26,7 @@ final class ReplicaRegistry {
         long quota;
         long usados;
         long reservados;
+        long versaoManifesto;     // E2-04: versão do manifesto que a réplica anunciou no último HB
 
         Info(String id) {
             this.id = id;
@@ -41,7 +42,9 @@ final class ReplicaRegistry {
             c.quota = quota;
             c.usados = usados;
             c.reservados = reservados;
+            c.versaoManifesto = versaoManifesto;
             c.monitor.heartbeat(monitor.ultimoHb());
+            c.monitor.copiarAtraso(monitor);
             return c;
         }
     }
@@ -54,16 +57,27 @@ final class ReplicaRegistry {
     }
 
     // uma réplica de replicas.txt (ainda sem HB neste arranque): fica MORTA até ao primeiro HB
+    // E2-04: com um período de graça (SUSPEITA) para as réplicas religarem depois de um reinício do líder
     synchronized void conhecer(String id) {
-        replicas.computeIfAbsent(id, Info::new);
+        Info i = replicas.computeIfAbsent(id, Info::new);
+        if (i.monitor.ultimoHb() < 0) {
+            i.monitor.graca(System.currentTimeMillis());
+            i.estado = Estado.SUSPEITA;
+        }
     }
 
     // HB;<id>;<usados>;<quota>: atualiza os dados e passa a réplica a VIVA
     synchronized void onHeartbeat(String id, long usados, long quota, long agora) {
+        onHeartbeat(id, usados, quota, 0, 0, agora);
+    }
+
+    // E2-04: HB;<id>;<usados>;<quota>;<versaoManifesto>;<enviadoEm>
+    synchronized void onHeartbeat(String id, long usados, long quota, long versaoManifesto, long enviadoEm, long agora) {
         Info i = replicas.computeIfAbsent(id, Info::new);
         i.usados = usados;
         i.quota = quota;
-        i.monitor.heartbeat(agora);
+        i.versaoManifesto = versaoManifesto;
+        i.monitor.heartbeat(agora, enviadoEm);
         mudar(i, Estado.VIVA);
     }
 
@@ -87,8 +101,44 @@ final class ReplicaRegistry {
             if (i.estado != Estado.MORTA) cand.add(new Placement.Candidato(i.id, i.livre()));
         }
         List<String> escolhidas = Placement.choose(chunkId, tamanho, count, cand, exclude);
-        for (String id : escolhidas) replicas.get(id).reservados += tamanho;
+        // falha 1 (só nos ensaios): sem reserva, duas escolhas seguidas veem o mesmo espaço livre
+        if (!Wire.falha("semReserva")) for (String id : escolhidas) replicas.get(id).reservados += tamanho;
         return escolhidas;
+    }
+
+    // E2-04: estado atual de uma réplica (MORTA se não existir)
+    synchronized Estado estado(String id) {
+        Info i = replicas.get(id);
+        return i == null ? Estado.MORTA : i.estado;
+    }
+
+    synchronized long ultimoHb(String id) {
+        Info i = replicas.get(id);
+        return i == null ? -1 : i.monitor.ultimoHb();
+    }
+
+    synchronized long livre(String id) {
+        Info i = replicas.get(id);
+        return i == null ? 0 : i.livre();
+    }
+
+    // as réplicas de `ids` que não estão MORTA, da mais rápida para a mais lenta (atraso médio dos últimos HB)
+    synchronized List<String> porTempoDeResposta(java.util.Collection<String> ids) {
+        List<Info> l = new ArrayList<>();
+        for (String id : ids) {
+            Info i = replicas.get(id);
+            if (i != null && i.estado != Estado.MORTA) l.add(i);
+        }
+        l.sort(java.util.Comparator.comparingDouble((Info i) -> i.monitor.atrasoMs()).thenComparing(i -> i.id));
+        List<String> r = new ArrayList<>();
+        for (Info i : l) r.add(i.id);
+        return r;
+    }
+
+    // DELETE enviado: o espaço é descontado já (o HB seguinte traz o valor da própria réplica)
+    synchronized void descontar(String id, long tamanho) {
+        Info i = replicas.get(id);
+        if (i != null) i.usados = Math.max(0, i.usados - tamanho);
     }
 
     // ACK válido: o espaço passa de reservado a usado (até o HB seguinte trazer o valor da própria réplica)

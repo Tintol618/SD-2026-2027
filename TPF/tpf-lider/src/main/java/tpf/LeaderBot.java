@@ -31,8 +31,9 @@ import java.util.Set;
 //   Arquivo.registar (LSN, registos.log com fsync, chunk aberto, selagem cifrada em selados/).
 //   Sprint E2-03: hub pub/sub (WebSocket, porto 8765) no mesmo processo; réplicas registadas com
 //   /replica-token e autenticadas por Ed25519; cada chunk selado é colocado em R réplicas (Replicador).
-//   /estado, /replica-token e /replica-remover passam a funcionar; /config e /recuperar mantêm a resposta
-//   provisória.
+//   /estado, /replica-token e /replica-remover passam a funcionar.
+//   Sprint E2-04: reconciliador (reparação, excesso, desafios de posse, manifesto), /recuperar a partir das
+//   réplicas, /config r em execução e recuperação total no arranque quando só restam master.key e replicas.txt.
 //
 // Uso: LeaderBot [guildId]             (token em DISCORD_TOKEN ou no ficheiro token.txt; ver README.md)
 //      LeaderBot --teste               (validação dos comandos, chunk, cifra e replicação, sem Discord)
@@ -53,7 +54,8 @@ public class LeaderBot extends ListenerAdapter {
             boolean a = ComandosTeste.correr();
             boolean b = ChunkCryptoTeste.correr();
             boolean c = ReplicacaoTeste.correr();
-            System.exit(a && b && c ? 0 : 1);
+            boolean d = RecuperacaoTeste.correr();
+            System.exit(a && b && c && d ? 0 : 1);
         }
         if (args.length == 1 && args[0].equals("--consola")) {
             Consola.correr();
@@ -207,6 +209,34 @@ public class LeaderBot extends ListenerAdapter {
             case "estado":
                 event.reply(lider.estado()).queue();
                 break;
+            case "config": {
+                int n = Integer.parseInt(opcoes.get("n").trim());
+                int antigo = lider.configR(n);
+                event.reply("⚙️ R: " + antigo + " → **" + n + "**. O reconciliador converge para o novo valor (a cada "
+                        + Wire.RECONCILIACAO_MS / 1000 + " s: repara ou remove cópias). Acompanha com `/estado`.").queue();
+                break;
+            }
+            case "recuperar": {
+                long de = Long.parseLong(opcoes.get("de").trim());
+                long ate = Long.parseLong(opcoes.get("ate").trim());
+                // pode demorar (um FETCH por chunk): resposta diferida, e o trabalho numa thread própria
+                event.deferReply().queue();
+                Thread t = new Thread(() -> {
+                    Recovery.Resultado r = lider.recuperar(de, ate);
+                    String resumo = Recuperar.resumo(de, ate, r);
+                    String texto = Recuperar.texto(r);
+                    if (resumo.length() + texto.length() + 10 <= 1900) {
+                        event.getHook().sendMessage(resumo + (texto.isEmpty() ? "" : "\n```\n" + texto + "```")).queue();
+                    } else {
+                        event.getHook().sendMessage(resumo + "\nOs registos vão em anexo.")
+                                .addFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(
+                                        texto.getBytes(StandardCharsets.UTF_8), "recuperar-" + de + "-" + ate + ".txt"))
+                                .queue();
+                    }
+                }, "recuperar");
+                t.start();
+                break;
+            }
             case "replica-token": {
                 // efémera: só quem executou o comando vê o token; o token não vai para os eventos
                 String t = lider.gerarToken();
@@ -222,7 +252,7 @@ public class LeaderBot extends ListenerAdapter {
                     if (lider.remover(id)) {
                         evento("REMOVIDA", id + " por " + quem + " (chave revogada, fora da colocação)");
                         event.reply("🗑️ Réplica `" + id + "` removida: chave revogada, desligada e fora da colocação."
-                                + " As cópias que tinha serão tratadas no próximo sprint.").queue();
+                                + " As cópias que tinha saíram do catálogo e o reconciliador repõe-nas noutras réplicas.").queue();
                     } else {
                         event.reply("❓ Não há nenhuma réplica `" + id + "`.").setEphemeral(true).queue();
                     }
@@ -296,7 +326,7 @@ public class LeaderBot extends ListenerAdapter {
             case "config": {
                 if (!"r".equals(sub)) throw new IllegalArgumentException("`/config`: subcomando desconhecido (usa `/config r <n>`).");
                 long r = inteiro(o, "n", 1, 1000);
-                return "`/config r` recebido: R=" + r + " — ainda não implementado";
+                return "`/config r` recebido: R=" + r;
             }
             case "recuperar": {
                 long de = inteiro(o, "de", 1, Long.MAX_VALUE);

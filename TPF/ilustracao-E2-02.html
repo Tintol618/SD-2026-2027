@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dentro do líder</title>
+<style>
+:root{
+  --bg:#eef1f6; --paper:#fff; --ink:#16213a; --muted:#5a6580; --line:#c9d0dd; --soft:#e8ecf3;
+  --acc:#2c58cc; --acc-soft:#e1e8fb; --ok:#0d8573; --ok-soft:#d9f1ec; --warn:#b8730a; --warn-soft:#f8ecd6;
+  --bad:#c0392b; --bad-soft:#fbe3e0; --sec:#7b4bd1; --sec-soft:#ece3fb;
+  --mono:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace; --body:"Segoe UI",system-ui,-apple-system,sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0f1420; --paper:#181f2e; --ink:#e6eaf3; --muted:#9aa5bd; --line:#334058; --soft:#222b3d;
+  --acc:#7d9cf0; --acc-soft:#1f2b4a; --ok:#2fbf9f; --ok-soft:#14302b; --warn:#e6a23c; --warn-soft:#3a2c12;
+  --bad:#ef6b5b; --bad-soft:#3a1a17; --sec:#ad8ef0; --sec-soft:#2a2142; } }
+:root[data-theme="dark"]{
+  --bg:#0f1420; --paper:#181f2e; --ink:#e6eaf3; --muted:#9aa5bd; --line:#334058; --soft:#222b3d;
+  --acc:#7d9cf0; --acc-soft:#1f2b4a; --ok:#2fbf9f; --ok-soft:#14302b; --warn:#e6a23c; --warn-soft:#3a2c12;
+  --bad:#ef6b5b; --bad-soft:#3a1a17; --sec:#ad8ef0; --sec-soft:#2a2142; }
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 var(--body)}
+main{max-width:1180px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:26px;margin:0 0 4px} h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--muted);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.grid>div{min-width:0}
+.flow>*,.seal>*{min-width:0}
+td .row{flex-wrap:nowrap}
+td button{font-size:12px;padding:3px 7px;white-space:nowrap}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.muted{color:var(--muted)} code,.mono{font-family:var(--mono);font-size:.9em}
+button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer;text-align:left}
+button:hover:not(:disabled){border-color:var(--acc)} button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.bad{border-color:var(--bad);color:var(--bad)}
+.btns{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+input[type=text]{font:inherit;width:100%;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);margin-bottom:8px}
+.lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:10px 0 6px}
+/* pipeline */
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+@media (max-width:900px){.flow{grid-template-columns:repeat(3,1fr)}}
+.st{border:2px solid var(--line);border-radius:10px;padding:8px 9px;background:var(--paper);font-size:12.5px;min-height:78px;transition:all .18s}
+.st b{display:block;font-size:13px;margin-bottom:2px}
+.st.on{border-color:var(--acc);background:var(--acc-soft);transform:translateY(-2px)}
+.st.okk{border-color:var(--ok);background:var(--ok-soft)}
+.st.no{border-color:var(--bad);background:var(--bad-soft)}
+.lock{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.lock.livre{background:var(--ok-soft);color:var(--ok)} .lock.ocup{background:var(--warn-soft);color:var(--warn)}
+/* chunk */
+.bar{height:16px;background:var(--soft);border-radius:8px;overflow:hidden;position:relative}
+.bar>div{height:100%;background:var(--acc);width:0;transition:width .15s}
+.bar span{position:absolute;inset:0;font-size:11px;display:grid;place-items:center;font-family:var(--mono)}
+.tbar{height:6px;background:var(--soft);border-radius:3px;overflow:hidden;margin-top:6px}
+.tbar>div{height:100%;background:var(--warn);width:0}
+.recs{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px;max-height:64px;overflow:hidden}
+.rec{font-family:var(--mono);font-size:10.5px;background:var(--acc-soft);color:var(--acc);border-radius:4px;padding:1px 5px}
+.rec.g{background:var(--warn-soft);color:var(--warn)}
+/* selagem */
+.seal{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+@media (max-width:900px){.seal{grid-template-columns:repeat(2,1fr)}}
+.ss{border:1.5px dashed var(--line);border-radius:8px;padding:6px 8px;font-size:12px;min-height:84px;word-break:break-all}
+.ss b{display:block;font-size:12.5px;word-break:normal}
+.ss.on{border-style:solid;border-color:var(--sec);background:var(--sec-soft)}
+.ss .v{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+/* tabelas e logs */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:middle}
+th{color:var(--muted);font-weight:600}
+td.mono{font-size:11.5px}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;font-weight:600}
+.tag.tam{background:var(--acc-soft);color:var(--acc)} .tag.tem{background:var(--warn-soft);color:var(--warn)} .tag.par{background:var(--sec-soft);color:var(--sec)}
+.tag.alt{background:var(--bad-soft);color:var(--bad)}
+.log{font-family:var(--mono);font-size:11.5px;background:var(--soft);border-radius:8px;padding:8px 10px;max-height:190px;overflow:auto;white-space:pre}
+.log .REGISTO{color:var(--acc)} .log .SELADO{color:var(--ok);font-weight:600} .log .ERRO,.log .FALHA{color:var(--bad);font-weight:600}
+.log .AVISO,.log .IGNORADO{color:var(--warn)} .log .ARQUIVO,.log .ARRANQUE{color:var(--sec)}
+.chat{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto}
+.msg{border-radius:10px;padding:6px 9px;font-size:13px;background:var(--soft)}
+.msg .who{font-weight:700;font-size:12px}
+.msg.bot{background:var(--acc-soft)} .msg.err{background:var(--bad-soft)} .msg.ign{opacity:.6}
+.abrir{margin-top:10px;font-size:12.5px}
+.chk{display:flex;gap:8px;align-items:center;margin:3px 0}
+.chk i{font-style:normal;width:20px;text-align:center}
+.estado{display:flex;gap:10px;flex-wrap:wrap;font-size:13px}
+.estado b{font-family:var(--mono)}
+.off{position:relative} .off::after{content:"líder parado";position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 70%,transparent);color:var(--bad);font-weight:700;border-radius:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Dentro do líder: o caminho de escrita da E2-02</h1>
+  <p class="sub">Simulação do que o <code>LeaderBot</code> faz a cada registo. A cifra é real (WebCrypto: SHA-256, HKDF-SHA256 e AES-256-GCM) e o formato binário é o mesmo do <code>Chunk.java</code>.</p>
+
+  <div class="grid">
+    <!-- coluna esquerda: Discord -->
+    <div>
+      <div class="card" id="cEntradas">
+        <h2>Discord</h2>
+        <input type="text" id="texto" value="olá professor" aria-label="texto a registar">
+        <div class="btns">
+          <button data-acao="reg-arquivo">/registar em #arquivo</button>
+          <button data-acao="reg-geral">/registar em #geral</button>
+          <button data-acao="msg-arquivo">mensagem em #arquivo</button>
+          <button data-acao="msg-geral">mensagem em #geral</button>
+          <button data-acao="msg-bot">mensagem de um bot em #arquivo</button>
+          <button data-acao="rajada">/rajada 500 0 (admin-arquivo)</button>
+          <button data-acao="gigante">mensagem de 70 000 bytes (caso limite)</button>
+        </div>
+        <div class="lbl">Falhas</div>
+        <div class="btns">
+          <button class="bad" data-acao="kill">matar o líder (kill -9)</button>
+          <button data-acao="arrancar" id="bArrancar">arrancar o líder</button>
+          <button data-acao="segundo">arrancar um 2.º líder na mesma pasta</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Conversa no Discord</h2>
+        <div class="chat" id="chat"></div>
+      </div>
+    </div>
+
+    <!-- coluna direita: dentro do líder -->
+    <div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0">1 · Arquivo.registar(autor, canal, texto)</h2>
+          <span class="lock livre" id="lock">🔓 synchronized: livre</span>
+        </div>
+        <div class="flow" id="flow">
+          <div class="st" data-s="0"><b>Filtro</b>bots e outros canais (só mensagens) são ignorados</div>
+          <div class="st" data-s="1"><b>LSN seguinte</b><span class="mono" id="sLsn">—</span></div>
+          <div class="st" data-s="2"><b>registos.log</b>linha <span class="mono">lsn;instante;autor;canal;b64</span></div>
+          <div class="st" data-s="3"><b>fsync</b><span class="mono">force(true)</span><br>disco confirma</div>
+          <div class="st" data-s="4"><b>Resposta</b>«Registado com LSN n»</div>
+          <div class="st" data-s="5"><b>Chunk aberto</b>cabe? se não, sela antes</div>
+        </div>
+        <div class="estado" style="margin-top:10px">
+          <span>último LSN <b id="eLsn">0</b></span>
+          <span>último selado <b id="eSel">0</b></span>
+          <span>por selar <b id="ePor">0</b></span>
+          <span>estado <b id="eEstado">parado</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2 · registos.log <span class="muted" style="font-weight:400">(disco, sobrevive a falhas)</span></h2>
+        <div class="log" id="regLog" style="max-height:140px"></div>
+      </div>
+
+      <div class="card" id="cChunk">
+        <h2>3 · Chunk aberto <span class="muted" style="font-weight:400">(memória)</span></h2>
+        <div class="bar"><div id="cBar"></div><span id="cTxt">0 / 65 536 bytes</span></div>
+        <div class="tbar"><div id="tBar"></div></div>
+        <div class="row muted" style="font-size:12.5px;margin-top:4px;justify-content:space-between">
+          <span>sela a <b>65 536 bytes</b> (tamanho) ou <b>5 s</b> depois do 1.º registo (tempo)</span>
+          <span id="tTxt">sem temporizador</span>
+        </div>
+        <div class="recs" id="recs"></div>
+      </div>
+
+      <div class="card">
+        <h2>4 · Selagem <span class="muted" style="font-weight:400" id="selMotivo"></span></h2>
+        <div class="seal" id="seal">
+          <div class="ss" data-s="0"><b>Serializar + padding</b><span class="v" id="v0">TPFC | 1 | n | registos | 0x00…</span></div>
+          <div class="ss" data-s="1"><b>salt + nonce</b><span class="v" id="v1">32 B + 12 B aleatórios</span></div>
+          <div class="ss" data-s="2"><b>DEK = HKDF</b><span class="v" id="v2">HKDF-SHA256(MK, salt, "tpf-chunk-v1")</span></div>
+          <div class="ss" data-s="3"><b>AES-256-GCM</b><span class="v" id="v3">aad = "tpf-v1"|1|salt|nonce</span></div>
+          <div class="ss" data-s="4"><b>chunkId = SHA-256</b><span class="v" id="v4">do texto cifrado + tag</span></div>
+          <div class="ss" data-s="5"><b>selados/</b><span class="v" id="v5">&lt;id&gt;.bin + &lt;id&gt;.hdr</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>5 · selados/ <span class="muted" style="font-weight:400">(só bytes cifrados; o nome é o SHA-256 do conteúdo)</span></h2>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>chunkId</th><th>LSN</th><th>em claro</th><th>.bin</th><th>motivo</th><th></th></tr></thead>
+          <tbody id="tSel"><tr><td colspan="6" class="muted">ainda nenhum chunk selado</td></tr></tbody>
+        </table></div>
+        <div class="abrir" id="abrir"></div>
+      </div>
+
+      <div class="card">
+        <h2>eventos-lider.txt</h2>
+        <div class="log" id="evLog"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  const CHUNK_MAX = 65536, PAD = 4096, SELAGEM_MS = 5000, KV = 1;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const $ = id => document.getElementById(id);
+  const temCripto = !!(window.crypto && crypto.subtle);
+
+  // ---------------- estado (disco e memória)
+  const disco = { log: [], selados: [], mk: crypto.getRandomValues(new Uint8Array(32)) };  // sobrevive ao kill
+  let mem = null;          // null = líder parado
+  let fila = Promise.resolve();   // o "synchronized": uma operação de cada vez
+  let ocupado = 0;
+  const outraMk = crypto.getRandomValues(new Uint8Array(32));
+
+  // ---------------- utilitários
+  const hex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  const b64 = b => { let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
+  const curto = s => s.slice(0, 10) + "…";
+  const fmt = n => n.toLocaleString("pt-PT");
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  function concat(...xs){ const n = xs.reduce((a, x) => a + x.length, 0), o = new Uint8Array(n); let p = 0; for (const x of xs){ o.set(x, p); p += x.length; } return o; }
+  function sincronizado(op){
+    ocupado++; mostraLock();
+    const p = fila.then(op).finally(() => { ocupado--; mostraLock(); });
+    fila = p.catch(() => {});
+    return p;
+  }
+  function mostraLock(){
+    const l = $("lock");
+    l.className = "lock " + (ocupado ? "ocup" : "livre");
+    l.textContent = ocupado ? "🔒 synchronized: ocupado (" + ocupado + " na fila)" : "🔓 synchronized: livre";
+  }
+  function evento(tipo, det){
+    const d = document.createElement("div");
+    d.className = tipo;
+    d.textContent = Date.now() + ";" + tipo + ";" + det;
+    $("evLog").prepend(d);
+  }
+  function chat(quem, txt, cls){
+    const d = document.createElement("div");
+    d.className = "msg " + (cls || "");
+    d.innerHTML = '<div class="who"></div><div></div>';
+    d.firstChild.textContent = quem; d.lastChild.textContent = txt;
+    $("chat").prepend(d);
+  }
+  async function piscar(i, cls, ms){
+    const el = document.querySelector('#flow .st[data-s="' + i + '"]');
+    el.classList.add(cls || "on");
+    if (ms) await espera(ms);
+  }
+  function limpaFlow(){ document.querySelectorAll("#flow .st").forEach(e => e.className = "st"); }
+
+  // ---------------- formato binário (igual ao Chunk.java)
+  const tamanho = r => 8 + 8 + 2 + enc.encode(r.autor).length + 2 + enc.encode(r.canal).length + 4 + enc.encode(r.texto).length;
+  function serializar(rs){
+    const partes = [];
+    const cab = new Uint8Array(9); cab.set(enc.encode("TPFC")); cab[4] = 1; new DataView(cab.buffer).setInt32(5, rs.length);
+    partes.push(cab);
+    for (const r of rs){
+      const a = enc.encode(r.autor), c = enc.encode(r.canal), t = enc.encode(r.texto);
+      const b = new Uint8Array(24 + a.length + c.length + t.length), v = new DataView(b.buffer);
+      let p = 0;
+      v.setBigInt64(p, BigInt(r.lsn)); p += 8; v.setBigInt64(p, BigInt(r.instante)); p += 8;
+      v.setUint16(p, a.length); p += 2; b.set(a, p); p += a.length;
+      v.setUint16(p, c.length); p += 2; b.set(c, p); p += c.length;
+      v.setInt32(p, t.length); p += 4; b.set(t, p);
+      partes.push(b);
+    }
+    let claro = concat(...partes);
+    const resto = claro.length % PAD;
+    if (resto) claro = concat(claro, new Uint8Array(PAD - resto));
+    return claro;
+  }
+  function ler(claro){
+    const v = new DataView(claro.buffer, claro.byteOffset, claro.byteLength);
+    if (dec.decode(claro.subarray(0, 4)) !== "TPFC") throw new Error("magic errado");
+    const n = v.getInt32(5); let p = 9; const rs = [];
+    for (let i = 0; i < n; i++){
+      const lsn = Number(v.getBigInt64(p)); p += 8; const instante = Number(v.getBigInt64(p)); p += 8;
+      let k = v.getUint16(p); p += 2; const autor = dec.decode(claro.subarray(p, p + k)); p += k;
+      k = v.getUint16(p); p += 2; const canal = dec.decode(claro.subarray(p, p + k)); p += k;
+      k = v.getInt32(p); p += 4; const texto = dec.decode(claro.subarray(p, p + k)); p += k;
+      rs.push({ lsn, instante, autor, canal, texto });
+    }
+    return rs;
+  }
+
+  // ---------------- cifra (igual ao ChunkCrypto.java)
+  async function dek(mk, salt){
+    const base = await crypto.subtle.importKey("raw", mk, "HKDF", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: enc.encode("tpf-chunk-v1") },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  function aad(kv, salt, nonce){ const v = new Uint8Array(4); new DataView(v.buffer).setInt32(0, kv); return concat(enc.encode("tpf-v1"), v, salt, nonce); }
+  const sha256 = async b => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", b)));
+
+  // ---------------- caminho de escrita
+  function registar(autor, canal, texto, origem, animar){
+    return sincronizado(async () => {
+      if (!mem) throw new Error("líder parado");
+      if (animar){ limpaFlow(); await piscar(0, "okk", 160); }
+      const r = { lsn: mem.ultimoLsn + 1, instante: Date.now(), autor, canal, texto };
+      if (animar){ $("sLsn").textContent = mem.ultimoLsn + " + 1 = " + r.lsn; await piscar(1, "on", 220); }
+      const linha = r.lsn + ";" + r.instante + ";" + autor + ";" + canal + ";" + b64(enc.encode(texto));
+      if (animar) await piscar(2, "on", 220);
+      disco.log.push({ r, linha });                    // só depois do "fsync" a linha conta como no disco
+      if (animar) await piscar(3, "okk", 260);
+      mem.ultimoLsn = r.lsn;
+      evento("REGISTO", "lsn=" + r.lsn + ";autor=" + autor + ";canal=" + canal + ";bytes=" + tamanho(r));
+      mostraLog();
+      if (origem) chat("Arquivo TPF", (origem === "cmd" ? "✅" : "📝") + " Registado com LSN " + r.lsn + ".", "bot");
+      if (animar) await piscar(4, "okk", 220);
+      if (animar) await piscar(5, "on", 0);
+      await paraChunk(r);
+      if (animar) setTimeout(limpaFlow, 700);
+      return r;
+    });
+  }
+
+  async function paraChunk(r){
+    const c = mem.aberto;
+    if (c.rs.length && c.bytes + tamanho(r) > CHUNK_MAX) await selar("tamanho");   // não cabe: sela antes
+    mem.aberto.rs.push(r); mem.aberto.bytes += tamanho(r);
+    if (mem.aberto.rs.length === 1){
+      const este = mem.aberto;
+      este.inicio = Date.now();
+      este.timer = setTimeout(() => sincronizado(async () => { if (mem && mem.aberto === este && este.rs.length) await selar("tempo"); }), SELAGEM_MS);
+    }
+    if (mem.aberto.bytes >= CHUNK_MAX) await selar("tamanho");                       // ficou cheio ou registo enorme
+    mostraChunk();
+  }
+
+  async function selar(motivo){
+    const c = mem.aberto;
+    if (!c.rs.length) return;
+    clearTimeout(c.timer);
+    mem.aberto = novoChunk();
+    mostraChunk();
+    document.querySelectorAll("#seal .ss").forEach(e => e.classList.remove("on"));
+    $("selMotivo").textContent = "· lsn=" + c.rs[0].lsn + ".." + c.rs[c.rs.length - 1].lsn + " · motivo=" + motivo;
+    const anima = async (i, txt) => { const el = document.querySelector('#seal .ss[data-s="' + i + '"]'); el.classList.add("on"); $("v" + i).textContent = txt; await espera(motivo === "tamanho" && emRajada ? 0 : 180); };
+
+    const claro = serializar(c.rs);
+    await anima(0, fmt(claro.length) + " B em claro (" + hex(claro.subarray(0, 4)) + " = \"TPFC\")");
+    const salt = crypto.getRandomValues(new Uint8Array(32)), nonce = crypto.getRandomValues(new Uint8Array(12));
+    await anima(1, "salt " + hex(salt).slice(0, 12) + "… nonce " + hex(nonce).slice(0, 12) + "…");
+    const k = await dek(disco.mk, salt);
+    await anima(2, "DEK derivada (32 B, nunca sai da memória)");
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad(KV, salt, nonce), tagLength: 128 }, k, claro));
+    await anima(3, fmt(ct.length) + " B = " + fmt(claro.length) + " + 16 de tag · " + hex(ct.subarray(0, 6)) + "…");
+    const id = await sha256(ct);
+    await anima(4, id.slice(0, 24) + "…");
+    disco.selados.push({ id, kv: KV, salt, nonce, ct, a: c.rs[0].lsn, b: c.rs[c.rs.length - 1].lsn, n: c.rs.length, claro: claro.length, motivo });
+    mem.ultimoSelado = c.rs[c.rs.length - 1].lsn;
+    await anima(5, id.slice(0, 10) + "….bin + .hdr");
+    evento("SELADO", "chunkId=" + id + ";lsn=" + c.rs[0].lsn + ".." + c.rs[c.rs.length - 1].lsn + ";registos=" + c.rs.length
+      + ";tamanho=" + claro.length + ";cifrado=" + ct.length + ";motivo=" + motivo);
+    mostraSelados();
+  }
+
+  const novoChunk = () => ({ rs: [], bytes: 9, timer: null, inicio: 0 });
+
+  // ---------------- arranque, falha e verificação
+  async function arrancar(){
+    if (mem){ chat("terminal", "o líder já está a correr", "err"); return; }
+    mem = { ultimoLsn: 0, ultimoSelado: 0, aberto: novoChunk() };
+    await sincronizado(async () => {
+      // abrir os chunks para saber o último LSN selado (e confirmar a master.key)
+      for (const s of disco.selados){
+        try { const rs = await abrirChunk(s, disco.mk); mem.ultimoSelado = Math.max(mem.ultimoSelado, rs[rs.length - 1].lsn); }
+        catch (e){ evento("ERRO", "arranque recusado: selados/" + curto(s.id) + ".bin não abre (" + e.message + ")"); mem = null; mostraTudo(); chat("terminal", "arranque recusado: chunk alterado ou master.key errada", "err"); return; }
+      }
+      mem.ultimoLsn = disco.log.length ? disco.log[disco.log.length - 1].r.lsn : 0;
+      const pend = disco.log.filter(x => x.r.lsn > mem.ultimoSelado);
+      evento("ARQUIVO", "ultimoLsn=" + mem.ultimoLsn + ";chunksSelados=" + disco.selados.length + ";ultimoLsnSelado=" + mem.ultimoSelado + ";porSelar=" + pend.length);
+      for (const x of pend) await paraChunk(x.r);
+      evento("ARRANQUE", "bot Arquivo TPF online; 7 comandos registados; canal #arquivo");
+    });
+    mostraTudo();
+  }
+  function matar(){
+    if (!mem) return;
+    clearTimeout(mem.aberto.timer);
+    const perdidos = mem.aberto.rs.length;
+    mem = null;
+    evento("FALHA", "kill -9: a memória perdeu-se (chunk aberto com " + perdidos + " registos); registos.log e selados/ ficam no disco");
+    chat("terminal", "líder morto. " + perdidos + " registos estavam só no chunk aberto, mas estão no registos.log", "err");
+    mostraTudo();
+  }
+  async function abrirChunk(s, mk){
+    if (await sha256(s.ct) !== s.id) throw new Error("hash do conteúdo diferente do chunkId");
+    if (s.kv !== KV) throw new Error("versão de chave desconhecida: " + s.kv);
+    let claro;
+    try { claro = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: s.nonce, additionalData: aad(s.kv, s.salt, s.nonce), tagLength: 128 }, await dek(mk, s.salt), s.ct)); }
+    catch { throw new Error("AEADBadTagException: Tag mismatch"); }
+    return ler(claro);
+  }
+  async function verAbrir(i, modo){
+    const s0 = disco.selados[i];
+    const s = modo === "byte" ? { ...s0, ct: (() => { const c = s0.ct.slice(); c[100] ^= 1; return c; })() } : s0;
+    const mk = modo === "chave" ? outraMk : disco.mk;
+    const passos = [["hash", "SHA-256 do .bin = chunkId?"], ["versao", "keyVersion = 1?"], ["gcm", "DEK + AES-GCM: a tag bate?"]];
+    const box = $("abrir");
+    box.innerHTML = "<b>open(" + curto(s.id) + ")" + (modo === "byte" ? " com 1 byte alterado" : modo === "chave" ? " com outra master.key" : "") + "</b>";
+    const res = [];
+    let erro = null;
+    if (await sha256(s.ct) !== s.id) erro = [0, "hash do conteúdo diferente do chunkId"];
+    else if (s.kv !== KV) erro = [1, "versão desconhecida"];
+    let rs = null;
+    if (!erro){ try { rs = await abrirChunk(s, mk); } catch (e){ erro = [2, e.message]; } }
+    for (let p = 0; p < 3; p++){
+      const d = document.createElement("div"); d.className = "chk";
+      const okp = !erro || p < erro[0];
+      d.innerHTML = "<i>" + (erro && p === erro[0] ? "❌" : okp ? "✅" : "·") + "</i><span></span>";
+      d.lastChild.textContent = passos[p][1] + (erro && p === erro[0] ? " → exceção: " + erro[1] : "");
+      box.appendChild(d); await espera(220);
+    }
+    const f = document.createElement("div"); f.style.marginTop = "6px";
+    if (rs){
+      const igual = rs.every(r => { const l = disco.log.find(x => x.r.lsn === r.lsn); return l && l.r.texto === r.texto && l.r.autor === r.autor && l.r.canal === r.canal && l.r.instante === r.instante; });
+      f.textContent = "✔ " + rs.length + " registos (LSN " + rs[0].lsn + ".." + rs[rs.length - 1].lsn + "), " + (igual ? "iguais ao registos.log" : "DIFERENTES do registos.log") + ". 1.º: «" + rs[0].texto.slice(0, 60) + (rs[0].texto.length > 60 ? "…" : "") + "»";
+    } else {
+      f.textContent = "Nada do conteúdo é devolvido.";
+      f.style.color = "var(--bad)";
+    }
+    box.appendChild(f);
+  }
+
+  // ---------------- desenho
+  function mostraLog(){
+    const ult = disco.log.slice(-8).map(x => x.linha.length > 110 ? x.linha.slice(0, 110) + "…" : x.linha);
+    $("regLog").textContent = disco.log.length ? (disco.log.length > 8 ? "… (" + (disco.log.length - 8) + " linhas antes)\n" : "") + ult.join("\n") : "(vazio)";
+  }
+  function mostraChunk(){
+    const c = mem ? mem.aberto : novoChunk();
+    $("cBar").style.width = Math.min(100, 100 * c.bytes / CHUNK_MAX) + "%";
+    $("cTxt").textContent = fmt(c.rs.length ? c.bytes : 0) + " / 65 536 bytes · " + c.rs.length + " registos";
+    $("recs").innerHTML = c.rs.slice(-60).map(r => '<span class="rec' + (r.canal === "geral" ? " g" : "") + '">' + r.lsn + "</span>").join("");
+    $("cChunk").classList.toggle("off", !mem);
+  }
+  function mostraSelados(){
+    const tb = $("tSel");
+    if (!disco.selados.length){ tb.innerHTML = '<tr><td colspan="6" class="muted">ainda nenhum chunk selado</td></tr>'; return; }
+    tb.innerHTML = "";
+    disco.selados.slice().reverse().forEach((s, k) => {
+      const i = disco.selados.length - 1 - k;
+      const tr = document.createElement("tr");
+      const cls = s.motivo === "tamanho" ? "tam" : s.motivo === "tempo" ? "tem" : "par";
+      tr.innerHTML = '<td class="mono" title="' + s.id + '">' + curto(s.id) + "</td><td class=mono>" + s.a + ".." + s.b + "</td><td class=mono>" + fmt(s.claro)
+        + "</td><td class=mono>" + fmt(s.ct.length) + '</td><td><span class="tag ' + cls + '">' + s.motivo + '</span></td><td class="row">'
+        + '<button data-abrir="' + i + '">abrir</button><button data-abrir="' + i + '" data-modo="byte">1 byte alterado</button><button data-abrir="' + i + '" data-modo="chave">outra master.key</button></td>';
+      tb.appendChild(tr);
+    });
+  }
+  function mostraEstado(){
+    $("eLsn").textContent = mem ? mem.ultimoLsn : (disco.log.length ? disco.log[disco.log.length - 1].r.lsn : 0);
+    $("eSel").textContent = mem ? mem.ultimoSelado : "?";
+    $("ePor").textContent = mem ? mem.aberto.rs.length : "?";
+    $("eEstado").textContent = mem ? "a correr" : "parado";
+    $("eEstado").style.color = mem ? "var(--ok)" : "var(--bad)";
+    $("bArrancar").disabled = !!mem;
+    document.querySelectorAll("#cEntradas [data-acao]").forEach(b => {
+      if (!["arrancar", "segundo"].includes(b.dataset.acao)) b.disabled = !mem;
+    });
+  }
+  function mostraTudo(){ mostraLog(); mostraChunk(); mostraSelados(); mostraEstado(); }
+  setInterval(() => {
+    if (!mem || !mem.aberto.rs.length){ $("tBar").style.width = "0"; $("tTxt").textContent = "sem temporizador"; mostraEstado(); return; }
+    const t = Date.now() - mem.aberto.inicio;
+    $("tBar").style.width = Math.min(100, 100 * t / SELAGEM_MS) + "%";
+    $("tTxt").textContent = "sela por tempo em " + Math.max(0, (SELAGEM_MS - t) / 1000).toFixed(1) + " s";
+    mostraEstado();
+  }, 100);
+
+  // ---------------- ações
+  let emRajada = false;
+  function sintetico(k, n){
+    const p = ["temperatura", "humidade", "pressão", "vento", "chuva", "luz", "ruído", "co2"];
+    let s = "registo sintético " + k + "/" + n + " ·", i = k % p.length;
+    while (s.length < 300){ s += " " + p[i % p.length] + "=" + ((k * 31 + i * 7) % 1000); i++; }
+    return s;
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.abrir !== undefined){ verAbrir(+b.dataset.abrir, b.dataset.modo); return; }
+    const a = b.dataset.acao; if (!a) return;
+    const texto = $("texto").value.trim() || "olá";
+    try {
+      switch (a){
+        case "reg-arquivo": chat("tintol em #arquivo", "/registar " + texto); await registar("tintol", "arquivo", texto, "cmd", true); break;
+        case "reg-geral": chat("tintol em #geral", "/registar " + texto); await registar("tintol", "geral", texto, "cmd", true); break;
+        case "msg-arquivo": chat("tintol em #arquivo", texto); await registar("tintol", "arquivo", texto, "msg", true); break;
+        case "msg-geral": chat("tintol em #geral", texto, "ign"); limpaFlow(); piscar(0, "no"); evento("IGNORADO", "mensagem em #geral (só #arquivo é registado; sem evento no líder real)"); setTimeout(limpaFlow, 900); break;
+        case "msg-bot": chat("outro-bot em #arquivo", texto, "ign"); limpaFlow(); piscar(0, "no"); evento("IGNORADO", "mensagem de um bot em #arquivo (sem evento no líder real)"); setTimeout(limpaFlow, 900); break;
+        case "rajada": {
+          chat("tintol em #arquivo", "/rajada 500 0"); chat("Arquivo TPF", "⏳ /rajada: a injetar 500 registos sintéticos com 0 ms de intervalo…", "bot");
+          emRajada = true; const t0 = Date.now(); let a1 = 0, a2 = 0;
+          for (let k = 1; k <= 500; k++){ const r = await registar("tintol", "arquivo", sintetico(k, 500), null, false); if (!a1) a1 = r.lsn; a2 = r.lsn; if (k % 25 === 0) await espera(0); }
+          emRajada = false;
+          evento("RAJADA", "n=500;lsn=" + a1 + ".." + a2 + ";ms=" + (Date.now() - t0));
+          chat("Arquivo TPF", "✅ /rajada concluída: 500 registos, LSN " + a1 + ".." + a2 + ".", "bot");
+          break;
+        }
+        case "gigante": chat("tintol em #arquivo", "(mensagem de 70 000 bytes)"); await registar("tintol", "arquivo", "x".repeat(70000), "msg", true); break;
+        case "kill": matar(); break;
+        case "arrancar": await arrancar(); break;
+        case "segundo":
+          if (mem){ evento("ERRO", "arranque recusado: já há um líder a correr nesta pasta (lider.lock está trancado)"); chat("terminal (2.º líder)", "arranque recusado: lider.lock está trancado", "err"); }
+          else { chat("terminal", "não há nenhum líder a correr: este arrancaria normalmente", "ign"); }
+          break;
+      }
+    } catch (err){ chat("Arquivo TPF", "❌ " + err.message, "err"); }
+    mostraTudo();
+  });
+
+  if (!temCripto){ document.querySelector(".sub").insertAdjacentHTML("afterend", '<p class="card" style="color:var(--bad)">Este browser não disponibiliza o WebCrypto aqui. Abre a página no Chrome ou no Edge.</p>'); }
+  mostraTudo();
+  arrancar().then(async () => {
+    if (location.hash !== "#demo") return;
+    // demonstração automática: abre a página com #demo no fim do endereço
+    const clicar = async (a, ms) => { document.querySelector('[data-acao="' + a + '"]').click(); await espera(ms); };
+    await espera(600);
+    await clicar("reg-arquivo", 2200);
+    await clicar("msg-arquivo", 1800);
+    await clicar("msg-geral", 1200);
+    await espera(5200);
+    await clicar("rajada", 4000);
+    await clicar("gigante", 2500);
+    await clicar("segundo", 800);
+    document.querySelector('[data-abrir="1"]').click(); await espera(1200);
+    document.querySelector('[data-abrir="1"][data-modo="byte"]').click();
+  });
+})();
+</script>
+</body>
+</html>
