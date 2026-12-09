@@ -179,12 +179,17 @@ public class LeaderBot extends ListenerAdapter {
             event.reply("⛔ `/" + nome + "` é só para membros com o papel **" + PAPEL_ADMIN + "**.").setEphemeral(true).queue();
             return;
         }
+        // /recuperar pode demorar (um FETCH por chunk): a resposta é adiada já, antes de qualquer outra coisa,
+        // porque o Discord só espera 3 s pela primeira resposta
+        boolean adiado = nome.equals("recuperar");
+        if (adiado) event.deferReply().queue();
         String resposta;
         try {
             resposta = tratar(nome, sub, opcoes);
         } catch (IllegalArgumentException e) {
             evento("INVALIDO", "/" + nome + (sub != null ? " " + sub : "") + " " + mostrar(opcoes) + " de " + quem + ": " + e.getMessage());
-            event.reply("❌ " + e.getMessage()).setEphemeral(true).queue();
+            if (adiado) event.getHook().sendMessage("❌ " + e.getMessage()).queue();
+            else event.reply("❌ " + e.getMessage()).setEphemeral(true).queue();
             return;
         }
         evento("COMANDO", "/" + nome + (sub != null ? " " + sub : "") + " " + mostrar(opcoes) + " de " + quem);
@@ -219,8 +224,7 @@ public class LeaderBot extends ListenerAdapter {
             case "recuperar": {
                 long de = Long.parseLong(opcoes.get("de").trim());
                 long ate = Long.parseLong(opcoes.get("ate").trim());
-                // pode demorar (um FETCH por chunk): resposta diferida, e o trabalho numa thread própria
-                event.deferReply().queue();
+                // a resposta já foi adiada no início; o trabalho corre numa thread própria
                 Thread t = new Thread(() -> {
                     Recovery.Resultado r = lider.recuperar(de, ate);
                     String resumo = Recuperar.resumo(de, ate, r);
