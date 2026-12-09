@@ -109,6 +109,14 @@ O `/recuperar 1 300` devolveu os 300 registos, todos lidos de A (a mais rápida)
 | `ArquivoCheck` com 6 secções; 0 duráveis perdidos e 0 texto em claro na execução final | `arquivocheck.txt` de cada ensaio; 11(a), 11(e) |
 | Experiências 1–8 executadas e tabelas da secção 13 preenchidas | este relatório; README secção 8 |
 
-## 5. Ensaio no Discord
+## 5. Ensaio no Discord, com réplicas nos computadores do grupo
 
-Por fazer com o bot real: arrancar o líder e as réplicas, `/rajada`, `/estado` (versão do manifesto e < R / = R / > R), terminar uma réplica e ver a reparação, `/config r 2` e `/config r 3`, e `/recuperar 1 <último LSN>`.
+Líder (bot) num portátil; réplicas `VROCHA` (192.168.242.172) e `nuno` (192.168.242.110) nos computadores de dois elementos do grupo, ligadas pela rede local com `ws://192.168.242.52:8766` (pacote `iniciar-replica.bat` + `tpf-replica.jar`, só com Java); `r1` no computador do líder.
+
+- **Registo:** `/replica-token` para cada um → `REPLICA VROCHA registada`, `LIGADA VROCHA autenticada (Ed25519) de /192.168.242.172`; o mesmo para `nuno`. Os 13 chunks que já existiam (só com cópia em `selados/`) foram colocados pelo reconciliador nos PCs do grupo (`REPARACAO …;lider;nuno`, 13 ACK de cada); com `r1` ligada, todos ficaram com 3 cópias (`nuno, r1, VROCHA`).
+- **`/estado`:** 3 réplicas VIVA, 15 chunks `DURAVEL`, «= R 15», manifesto v17 nas três.
+- **`/recuperar 100 200`:** 101 registos por ordem de LSN, em anexo, «lidos das réplicas [r1]» (a mais rápida, no próprio PC). Com `r1` fechada: «[nuno]», lidos do PC de um colega em ~150 ms.
+- **Falha de uma réplica:** `VROCHA` fechada às 19:16:28 → `SUSPEITA` (+5 s) → `MORTA` (+9 s), `MORTA VROCHA (15 cópias retiradas do catálogo)`. Com só 3 réplicas registadas vivas e R = 3 não havia destino para reparar: os chunks ficaram subreplicados (2/3), como esperado.
+- **Regresso:** `VROCHA` voltou a ligar sem token (só com a chave) → `REGRESSO VROCHA com 15 chunks`; todos os chunks voltaram a 3 cópias. Uma tentativa com o nome em minúsculas (`vrocha`) foi recusada («não está registada»): os ids distinguem maiúsculas.
+- **Reinício do líder:** as réplicas dos colegas voltaram a ligar sozinhas em 2 s (período de graça: nenhuma foi declarada MORTA).
+- **Correção feita durante o ensaio:** o primeiro `/recuperar` depois de fechar `r1` recebeu «O aplicativo não respondeu» apesar de a recuperação ter funcionado (`RECUPERAR … replicas=[nuno]`): a resposta era adiada só depois de escrever o evento na consola. O `/recuperar` passou a adiar a resposta como primeira coisa.
