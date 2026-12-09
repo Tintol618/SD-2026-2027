@@ -16,6 +16,10 @@ eventos-*.txt
 registos.log
 catalogo.txt
 replicas.txt
+desafios.txt
+manifesto.versao
+referencia/
+e204-*/
 selados/
 dados-*/
 *.tmp

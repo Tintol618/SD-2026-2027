@@ -25,7 +25,8 @@ final class ChunkCrypto {
     static Sealed seal(byte[] mk, byte[] claro) throws GeneralSecurityException {
         verificarMk(mk);
         byte[] salt = aleatorio(Wire.SALT_BYTES);
-        byte[] nonce = aleatorio(Wire.NONCE_BYTES);
+        // falha 6 (só nos ensaios): nonce fixo a zero em todos os chunks
+        byte[] nonce = Wire.falha("nonceFixo") ? new byte[Wire.NONCE_BYTES] : aleatorio(Wire.NONCE_BYTES);
         int versao = Wire.KEY_VERSION;
         byte[] dek = dek(mk, salt);
         try {
@@ -33,7 +34,9 @@ final class ChunkCrypto {
             c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dek, "AES"), new GCMParameterSpec(Wire.TAG_BITS, nonce));
             c.updateAAD(aad(versao, salt, nonce));
             byte[] cifrado = c.doFinal(claro);            // texto cifrado seguido da tag de 16 bytes
-            return new Sealed(sha256Hex(cifrado), versao, salt, nonce, cifrado);
+            // falha 2 (só nos ensaios): o id passa a ser o hash do texto em claro
+            String id = Wire.falha("idClaro") ? sha256Hex(claro) : sha256Hex(cifrado);
+            return new Sealed(id, versao, salt, nonce, cifrado);
         } finally {
             Arrays.fill(dek, (byte) 0);
         }

@@ -128,7 +128,8 @@ final class Arquivo {
     private static FileChannel trincoCanal;
     private static java.nio.channels.FileLock trinco;
 
-    private static synchronized void trancar() throws IOException {
+    // package-private: a recuperação total tranca a pasta antes de reescrever registos.log (E2-04)
+    static synchronized void trancar() throws IOException {
         if (trinco != null) return;
         trincoCanal = FileChannel.open(Wire.TRINCO, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         try {
@@ -144,7 +145,13 @@ final class Arquivo {
         }
     }
 
-    // lê registos.log e confirma que os LSN são 1, 2, 3, … Uma última linha incompleta (falha a meio de
+    // master key (para o reconciliador cifrar o manifesto e a recuperação abrir chunks e manifestos)
+    byte[] mk() {
+        return mk;
+    }
+
+    // lê registos.log e confirma que os LSN são crescentes (1, 2, 3, …; depois de uma recuperação total pode
+    // haver um intervalo em falta, se um chunk se perdeu sem cópias: é aceite com AVISO). Uma última linha incompleta (falha a meio de
     // uma escrita, antes do fsync e portanto nunca confirmada ao utilizador) é cortada do ficheiro.
     static List<Registo> lerLog(Path f, Eventos ev) throws IOException {
         List<Registo> rs = new ArrayList<>();
@@ -174,8 +181,11 @@ final class Arquivo {
                 throw new IOException(f + ", linha " + n + ": " + e.getMessage());
             }
             long esperado = rs.isEmpty() ? 1 : rs.get(rs.size() - 1).lsn() + 1;
-            if (r.lsn() != esperado) {
+            if (r.lsn() < esperado) {
                 throw new IOException(f + ", linha " + n + ": LSN " + r.lsn() + " (esperava " + esperado + ")");
+            }
+            if (r.lsn() > esperado && ev != null) {
+                ev.evento("AVISO", f + ", linha " + n + ": LSN " + esperado + ".." + (r.lsn() - 1) + " em falta");
             }
             rs.add(r);
         }

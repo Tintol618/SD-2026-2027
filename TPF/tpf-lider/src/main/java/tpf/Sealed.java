@@ -66,6 +66,25 @@ final class Sealed {
             while (b.hasRemaining()) ch.write(b);
             ch.force(true);
         }
-        Files.move(tmp, destino, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        moverAtomico(tmp, destino);
+    }
+
+    // No Windows, substituir um ficheiro que outro processo tem aberto nesse instante (um leitor, o antivírus,
+    // o indexador) falha com AccessDeniedException. É passageiro: tenta de novo durante ~0,5 s antes de desistir.
+    static void moverAtomico(Path tmp, Path destino) throws IOException {
+        for (int i = 0; ; i++) {
+            try {
+                Files.move(tmp, destino, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (java.nio.file.AccessDeniedException e) {
+                if (i >= 25) throw e;
+                try {
+                    Thread.sleep(20);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 }

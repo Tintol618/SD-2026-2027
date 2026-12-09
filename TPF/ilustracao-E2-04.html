@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E2-04 · Manutenção e recuperação</title>
+<style>
+:root{
+  --bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mut:#5d6677;--line:#d8dde6;--soft:#eef1f6;
+  --lider:#3b5bdb;--hub:#7048e8;--viva:#2b8a3e;--susp:#e67700;--morta:#c92a2a;
+  --store:#1971c2;--ack:#2f9e44;--rej:#e03131;--hb:#adb5bd;--man:#9c36b5;--dur:#0c8599;--del:#d9480f;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--mut:#9aa3b2;--line:#2e3542;--soft:#232a35;
+  --lider:#748ffc;--hub:#9775fa;--viva:#51cf66;--susp:#ffa94d;--morta:#ff6b6b;
+  --store:#4dabf7;--ack:#69db7c;--rej:#ff8787;--hb:#5c6370;--man:#da77f2;--dur:#3bc9db;--del:#ff922b;}}
+:root[data-theme="dark"]{
+  --bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--mut:#9aa3b2;--line:#2e3542;--soft:#232a35;
+  --lider:#748ffc;--hub:#9775fa;--viva:#51cf66;--susp:#ffa94d;--morta:#ff6b6b;
+  --store:#4dabf7;--ack:#69db7c;--rej:#ff8787;--hb:#5c6370;--man:#da77f2;--dur:#3bc9db;--del:#ff922b;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 16px 8px;max-width:1240px;margin:auto}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:0 0 10px}
+h3{font-size:15px;margin:14px 0 6px}
+p.sub{margin:0;color:var(--mut)}
+main{max-width:1240px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button,.btn{font:inherit;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:6px 11px;cursor:pointer}
+.tabs button.on{background:var(--lider);color:#fff;border-color:var(--lider)}
+.btn:hover{border-color:var(--lider)}
+.btn.prim{background:var(--lider);color:#fff;border-color:var(--lider)}
+.btn.warn{border-color:var(--morta);color:var(--morta)}
+.btn:disabled{opacity:.45;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.ctl label{color:var(--mut);font-size:13px;display:flex;gap:6px;align-items:center}
+svg{width:100%;height:auto;display:block}
+.mono{font-family:var(--mono);font-size:12.5px}
+#log{height:340px;overflow:auto;font-family:var(--mono);font-size:12px;background:var(--soft);border-radius:8px;padding:8px}
+#log div{white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.rep-ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:10px}
+.rep-ctl .card{padding:8px 10px}
+.rep-ctl b{font-family:var(--mono)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;padding:8px 10px 8px 40px;position:relative;border-radius:8px;margin-bottom:6px;background:var(--soft)}
+.steps li::before{content:counter(s);position:absolute;left:10px;top:8px;width:22px;height:22px;border-radius:50%;background:var(--lider);color:#fff;font-size:12px;display:grid;place-items:center}
+.qa details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:8px;background:var(--soft)}
+.qa summary{cursor:pointer;font-weight:600}
+code{font-family:var(--mono);font-size:.92em;background:var(--soft);padding:0 4px;border-radius:4px}
+.hide{display:none}
+.kpi{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.kpi b{color:var(--ink);font-size:16px}
+tr.on td{background:color-mix(in srgb,var(--lider) 14%,transparent)}
+.tag{display:inline-block;border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:12px;color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sprint E2-04 · Manutenção da replicação, manifesto e recuperação</h1>
+  <p class="sub">O reconciliador repõe as R cópias, remove o excesso e desafia as réplicas. O catálogo é replicado como manifesto cifrado e versionado, e os dados recuperam-se só a partir das réplicas. Tempos do código: HB 2 s, SUSPEITA 6 s, MORTA 10 s, ronda do reconciliador 5 s, ACK_TIMEOUT 4 s.</p>
+</header>
+<main>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="sim">Simulador</button>
+    <button data-tab="fig">Figura 4 passo a passo</button>
+    <button data-tab="rec">Recuperação</button>
+    <button data-tab="qa">Porquês (defesa)</button>
+  </div>
+
+  <!-- ===================================================== simulador -->
+  <section id="tab-sim">
+    <div class="grid">
+      <div class="card">
+        <div class="ctl">
+          <button class="btn prim" id="bReg">+ chunk (selar e colocar)</button>
+          <button class="btn" id="bPlay">⏸ pausa</button>
+          <label>velocidade <select id="vel"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select></label>
+          <label>R <select id="selR"><option>2</option><option selected>3</option><option>4</option></select></label>
+          <button class="btn warn" id="bDisco">💥 líder perde o disco</button>
+          <button class="btn" id="bNovo" disabled>▶ arrancar líder novo (recuperarTudo)</button>
+        </div>
+        <svg id="cena" viewBox="0 0 760 420" aria-label="Líder, catálogo e quatro réplicas"></svg>
+        <div class="legend">
+          <span><i style="background:var(--viva)"></i>VIVA</span><span><i style="background:var(--susp)"></i>SUSPEITA (conta)</span>
+          <span><i style="background:var(--morta)"></i>MORTA (não conta)</span><span><i style="background:var(--store)"></i>STORE / FETCH</span>
+          <span><i style="background:var(--ack)"></i>ACK / DATA</span><span><i style="background:var(--del)"></i>DELETE</span>
+          <span><i style="background:var(--man)"></i>MANIFESTO</span><span><i style="background:var(--rej)"></i>POSSE_FALHOU / INTEGRIDADE</span>
+        </div>
+        <div class="rep-ctl" id="repCtl"></div>
+      </div>
+      <div class="card">
+        <h2>Eventos do líder</h2>
+        <div class="kpi" id="kpi"></div>
+        <div id="log" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== figura 4 -->
+  <section id="tab-fig" class="hide">
+    <div class="card">
+      <h2>Figura 4 · escrita, falha de A, reparação, perda do disco do líder e recuperação total</h2>
+      <div class="ctl"><button class="btn" id="fAnt">◀</button><button class="btn prim" id="fSeg">▶ seguinte</button><span class="mono" id="fT"></span></div>
+      <svg id="figSvg" viewBox="0 0 760 250"></svg>
+      <p id="fTxt" style="min-height:66px"></p>
+      <table id="fTab"><thead><tr><th>t (s)</th><th>Catálogo (cópias confirmadas)</th><th>Manifesto</th><th>Acontecimento</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- ===================================================== recuperação -->
+  <section id="tab-rec" class="hide">
+    <div class="grid">
+      <div class="card">
+        <h2>/recuperar &lt;de&gt; &lt;ate&gt; · com o líder a funcionar</h2>
+        <ol class="steps">
+          <li><code>catalogo.chunksEntre(de, ate)</code>: que chunks cobrem o intervalo.</li>
+          <li>Para cada chunk, as réplicas <b>não MORTA</b> que o têm, ordenadas pelo atraso médio dos últimos <code>HB</code> (<code>HeartbeatMonitor</code>).</li>
+          <li><code>FETCH;pedido;chunkId</code> à primeira; espera <code>DATA</code> até <code>ACK_TIMEOUT_MS</code>. Sem resposta → a seguinte (sem <code>INTEGRIDADE</code>).</li>
+          <li><b>Primeiro</b> <code>SHA-256(dados) = chunkId</code>, <b>depois</b> <code>ChunkCrypto.open</code> (versão de chave, <code>aad</code>, tag GCM). Falhou → <code>INTEGRIDADE</code>, cópia retirada e apagada, réplica seguinte.</li>
+          <li><code>Chunk.ler</code>, filtra o intervalo, ordena por LSN. Não lê <code>selados/</code> nem <code>registos.log</code>.</li>
+        </ol>
+        <h3>Porque o hash antes de decifrar?</h3>
+        <p>É barato, deteta logo a cópia trocada ou alterada, e só se decifram bytes que já se sabe serem os do chunk pedido. A tag GCM cobre ainda o que o hash não cobre: o <code>.hdr</code> (salt e nonce entram no <code>aad</code>).</p>
+      </div>
+      <div class="card">
+        <h2>recuperarTudo() · o líder perdeu o disco</h2>
+        <ol class="steps">
+          <li>Arranca só com <code>master.key</code> e <code>replicas.txt</code> (autentica as réplicas como na E2-03).</li>
+          <li><code>MANIFESTO?</code> em <code>tpf-ctl</code>, repetido durante <code>ESPERA_MANIFESTO_MS</code> = 10 s.</li>
+          <li>Da versão mais alta para a mais baixa: hash → tag GCM → versão de dentro = versão de fora. Fica a <b>primeira que autentica</b>. As antigas ficam <code>MANIFESTO-IGNORADO</code>, as forjadas ou adulteradas <code>MANIFESTO-REJEITADO</code>.</li>
+          <li><code>deManifesto</code> → catálogo; <code>INVENTARIO?</code> em <code>tpf-ctl</code> → <code>onInventario</code> corrige as cópias. Chunks que só os inventários conhecem (selados depois do último manifesto) são abertos com a master key e reintegrados se autenticarem.</li>
+          <li><code>pedirChunk</code> de todos; <code>registos.log</code>, <code>selados/</code> e <code>catalogo.txt</code> reescritos de forma atómica; <code>RECUPERADO;lsnDe;lsnAte;n</code>; o líder retoma no LSN seguinte.</li>
+          <li>A versão seguinte do manifesto é <b>superior à mais alta vista</b>: as réplicas só guardam versões maiores.</li>
+        </ol>
+        <h3>Janela de durabilidade</h3>
+        <p>Um registo escrito em <i>t</i> só fica durável em <i>t</i> + <code>SELAGEM_MS</code> + <code>ACK_TIMEOUT_MS</code> ≈ <i>t</i> + 9 s. O que estiver no chunk aberto, ou selado sem 2 ACK, perde-se com o disco do líder (na Figura 4: LSN 91–95).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== porquês -->
+  <section id="tab-qa" class="hide">
+    <div class="card qa">
+      <h2>Questões de reflexão</h2>
+      <details open><summary>1. Porque é o catálogo, e não as réplicas, que torna os dados recuperáveis?</summary>
+        <p>Cada réplica tem um subconjunto diferente de chunks opacos, sem nomes legíveis nem ordem. Só o catálogo diz que chunks existem, que LSN tem cada um e onde estão as cópias. Sem ele, ter só os chunks obrigava a pedir tudo a todas e decifrar às cegas, sem saber se falta algum (um chunk perdido em todas as réplicas nem deixaria rasto). Por isso o catálogo é replicado como manifesto em <b>todas</b> as réplicas.</p></details>
+      <details><summary>2. O que acontece a c1 quando A regressa com o manifesto v1? Porque é v1 ignorado?</summary>
+        <p>O inventário de A volta a juntar A às cópias de c1, que fica com 4 (> R). O reconciliador apaga a cópia da réplica com menos espaço (B). O manifesto v1 é ignorado porque a recuperação fica com a <b>versão mais alta que autentica</b> (v2). A réplica não consegue forjar um manifesto: não tem a master key, e qualquer alteração falha o hash ou a tag GCM. A versão que conta é a que está dentro do texto cifrado.</p></details>
+      <details><summary>3. Que informação dá o manifesto v3 a uma réplica?</summary>
+        <p>Só bytes cifrados (AES-256-GCM com DEK derivada da master key), com padding até 4 KB: o tamanho aproximado do catálogo, a versão (que viaja à vista) e a frequência com que muda. Não revela LSN, réplicas nem chunks.</p></details>
+      <details><summary>4. Porque é o chunkId o hash do texto cifrado? (Falha 2)</summary>
+        <p>A réplica verifica o hash sem a chave, e o líder verifica antes de decifrar. Com o hash do texto em claro, a réplica não podia verificar nada (recusa tudo, como na Falha 2). E o id passaria a revelar o conteúdo: dois chunks iguais teriam o mesmo id, e quem adivinhasse um conteúdo podia confirmá-lo calculando o hash.</p></details>
+      <details><summary>5. Onde estão o aad, o hash antes de decifrar e a escolha da versão mais alta?</summary>
+        <p><code>ChunkCrypto.aad</code> (<code>"tpf-v1" | versão | salt | nonce</code>); <code>Recovery.verificar</code> e <code>Recovery.abrirManifesto</code> (hash → <code>open</code>); <code>Recovery.escolher</code> (ordena por versão decrescente e fica com a primeira que autentica).</p></details>
+      <details><summary>6. E se o reconciliador ler o catálogo a meio de um ACK?</summary>
+        <p>Podia ver 2 cópias quando o ACK da 3.ª já tinha chegado e reparar um chunk que já tem R: tráfego, espaço reservado e, a seguir, um <code>EXCESSO</code> com <code>DELETE</code>. Evitado porque o reconciliador decide com o monitor do <code>Replicador</code>, onde se processam os ACK, e salta os chunks com colocação ou reparação em curso.</p></details>
+      <details><summary>7. Porque contam as cópias de réplicas SUSPEITA? (Falha 4)</summary>
+        <p>Uma réplica que reinicia ou perde a rede uns segundos não deve provocar a cópia de todos os seus chunks. Contar só as VIVA (Falha 4) faz reparações durante uma suspensão de 10 s e, quando ela volta, <code>EXCESSO</code> e <code>DELETE</code>: o dobro do tráfego para nada.</p></details>
+      <details><summary>8. Quantos registos se perderam no ensaio 11(e)?</summary>
+        <p>Só os do chunk aberto e os selados à espera de ACK no momento da falha, dentro da janela de durabilidade (≈ 9 s). O <code>ArquivoCheck</code> separa-os em «nunca selados» e «selados sem DURAVEL», e confirma 0 duráveis perdidos.</p></details>
+      <details><summary>9. Porque são os desafios de posse pré-calculados e de uso único?</summary>
+        <p>O líder não guarda os bytes de todos os chunks para sempre: calcula a resposta esperada quando os tem (na selagem). O nonce só é revelado no desafio, por isso a réplica não pode guardar só respostas. Depois de revelado, porém, a réplica podia guardar aquela resposta e apagar os bytes: um desafio usado nunca se repete, e por isso esgotam-se.</p></details>
+      <details><summary>10. E se o líder fosse um conjunto de candidatos com a master key?</summary>
+        <p>A eleição (RAFT, das fichas anteriores) resolve quem escreve, mas a master key passa a existir em várias máquinas (mais superfície de ataque), e dois líderes numa partição podiam publicar manifestos com a mesma versão e conteúdo diferente. Seria preciso termos/épocas na versão do manifesto e partilha segura da chave.</p></details>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- utilitários
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  ["sim","fig","rec","qa"].forEach(t => $("#tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
+});
+function hash01(s){ // pseudo-aleatório determinístico em ]0,1[ (FNV-1a), como o u de Placement
+  let h = 2166136261 >>> 0;
+  for (const ch of s){ h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return (h + 0.5) / 4294967296;
+}
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, at, pai){ const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (pai) pai.appendChild(e); return e; }
+function txt(x, y, s, at, pai){ const t = el("text", Object.assign({x, y}, at || {}), pai); t.textContent = s; return t; }
+
+// ---------------------------------------------------------------- estado do simulador
+const TAM = 0.25;                                  // MB por chunk
+const CORES = ["#4263eb","#f59f00","#12b886","#e64980","#7950f2","#fd7e14","#15aabf","#82c91e","#be4bdb","#fa5252","#228be6","#40c057"];
+let t = 0, vel = 2, correr = true, R = 3, ultimoReconc = 0, lsn = 0;
+const reps = {};
+[["A",8],["B",2],["C",4],["D",6]].forEach(([id,q],i) => reps[id] = {id, q, usados:0, chunks:new Set(), viva:true, pausa:0, ultimoHb:0, estado:"VIVA", man:0, mexido:new Set(), x:40 + i*180});
+let chunks = [];                                    // {id, de, ate, cor}
+let catalogo = new Map();                           // id → Set(réplicas)
+let lider = {disco:true, versao:0, alterado:false, recuperando:false, aberto:0};
+let msgs = [];                                      // animações {de, para, cor, ini, dur, rot}
+let mortas = new Set();
+
+function log(tipo, det){
+  const d = document.createElement("div");
+  const cor = {SUBREPLICADO:"--susp",REPARACAO:"--store",EXCESSO:"--del",REMOVIDO:"--del",MORTA:"--morta",REGRESSO:"--viva",
+    POSSE_FALHOU:"--rej",INTEGRIDADE:"--rej",MANIFESTO:"--man",RECUPERADO:"--dur","MANIFESTO-IGNORADO":"--man","MANIFESTO-ACEITE":"--man",DURAVEL:"--dur",ESTADO:"--mut"}[tipo] || "--ink";
+  d.innerHTML = `<span style="color:var(--mut)">t=${t.toFixed(1)}</span> <b style="color:var(${cor})">${tipo}</b> ${det}`;
+  $("#log").appendChild(d); $("#log").scrollTop = 1e9;
+}
+function livre(r){ return r.q - r.usados; }
+function estadoDe(r){ const dt = t - r.ultimoHb; return dt <= 6 ? "VIVA" : dt <= 10 ? "SUSPEITA" : "MORTA"; }
+function naoMortas(id){ return [...(catalogo.get(id) || [])].filter(r => reps[r].estado !== "MORTA"); }
+function msg(de, para, cor, rot, dur){ msgs.push({de, para, cor, ini:t, dur:dur || 0.8, rot}); }
+function escolher(id, n, excluir){
+  return Object.values(reps).filter(r => r.estado !== "MORTA" && !excluir.has(r.id) && livre(r) >= TAM + 0.0625)
+    .map(r => ({id:r.id, s: livre(r) / -Math.log(hash01(id + "|" + r.id))})).sort((a,b) => b.s - a.s).slice(0, n).map(x => x.id);
+}
+function guardar(rid, cid){ const r = reps[rid]; if (!r.viva || r.chunks.has(cid)) return; r.chunks.add(cid); r.usados += TAM; }
+function apagar(rid, cid){ const r = reps[rid]; if (r.chunks.delete(cid)) r.usados -= TAM; r.mexido.delete(cid); }
+function confirmar(rid, cid){ if (!catalogo.has(cid)) return; catalogo.get(cid).add(rid); lider.alterado = true; }
+
+// ---------------------------------------------------------------- escrita (E2-03) e reconciliador (E2-04)
+function novoChunk(){
+  if (!lider.disco || lider.recuperando) return;
+  const n = chunks.length, id = "c" + (n + 1), de = lsn + 1; lsn += 30;
+  const c = {id, de, ate:lsn, cor:CORES[n % CORES.length]}; chunks.push(c); catalogo.set(id, new Set()); lider.alterado = true;
+  const dest = escolher(id, R, new Set());
+  log("SELADO", `${id} LSN ${de}–${lsn} → ${dest.join(", ")}`);
+  dest.forEach((rid, k) => { msg("L", rid, css("--store"), "STORE " + id);
+    setTimeout(() => { if (reps[rid].viva && reps[rid].pausa <= t){ guardar(rid, id); msg(rid, "L", css("--ack"), "ACK"); confirmar(rid, id);
+      if (catalogo.get(id).size === 2) log("DURAVEL", id + " (2 ACK)"); } }, 450 / vel + k * 60); });
+}
+function reconciliar(){
+  if (!lider.disco || lider.recuperando) return;
+  // 0. MORTA: cópias saem do catálogo
+  for (const r of Object.values(reps)) if (r.estado === "MORTA" && !mortas.has(r.id)){
+    mortas.add(r.id); let n = 0; for (const s of catalogo.values()) if (s.delete(r.id)) n++; lider.alterado = true;
+    log("MORTA", `${r.id} (${n} cópias retiradas do catálogo)`);
+  }
+  // 1. reparar (menos cópias primeiro)
+  const fila = chunks.filter(c => naoMortas(c.id).length < R).sort((a,b) => naoMortas(a.id).length - naoMortas(b.id).length);
+  for (const c of fila){
+    const tem = new Set(catalogo.get(c.id)); const vivas = naoMortas(c.id);
+    log("SUBREPLICADO", `${c.id} ${vivas.length}/${R}`);
+    for (const d of escolher(c.id, R - vivas.length, tem)){
+      log("REPARACAO", `${c.id};lider;${d}`); msg("L", d, css("--store"), "STORE " + c.id);
+      setTimeout(() => { if (reps[d].viva && reps[d].pausa <= t){ guardar(d, c.id); msg(d, "L", css("--ack"), "ACK"); confirmar(d, c.id); } }, 500 / vel);
+    }
+  }
+  // 2. excesso: DELETE nas VIVA com menos espaço livre
+  for (const c of chunks){
+    const vivas = naoMortas(c.id);
+    if (vivas.length <= R) continue;
+    log("EXCESSO", `${c.id} ${vivas.length}/${R}`);
+    vivas.filter(r => reps[r].estado === "VIVA").sort((a,b) => livre(reps[a]) - livre(reps[b])).slice(0, vivas.length - R).forEach(r => {
+      catalogo.get(c.id).delete(r); lider.alterado = true; msg("L", r, css("--del"), "DELETE " + c.id);
+      setTimeout(() => apagar(r, c.id), 400 / vel); log("REMOVIDO", `${c.id} ${r} (livre ${livre(reps[r]).toFixed(1)} MB)`);
+    });
+  }
+  // 3. um desafio de posse
+  const ops = [];
+  for (const c of chunks) for (const r of catalogo.get(c.id) || []) if (reps[r].estado === "VIVA") ops.push([c.id, r]);
+  if (ops.length){
+    const [cid, rid] = ops[Math.floor(Math.random() * ops.length)];
+    msg("L", rid, css("--hub"), "POSSE?");
+    const r = reps[rid];
+    if (!r.chunks.has(cid) || r.mexido.has(cid)){
+      setTimeout(() => { log("POSSE_FALHOU", `${cid} ${rid}`); catalogo.get(cid).delete(rid); lider.alterado = true; apagar(rid, cid); msg("L", rid, css("--rej"), "DELETE"); }, 300 / vel);
+    } else setTimeout(() => msg(rid, "L", css("--ack"), "POSSE ok"), 300 / vel);
+  }
+  // 4. manifesto se o catálogo mudou
+  if (lider.alterado){
+    lider.versao++; lider.alterado = false;
+    const vivas = Object.values(reps).filter(r => r.estado === "VIVA");
+    vivas.forEach(r => { msg("L", r.id, css("--man"), "v" + lider.versao); setTimeout(() => { if (r.viva && lider.versao > r.man) r.man = lider.versao; }, 400 / vel); });
+    log("MANIFESTO", `v${lider.versao} → ${vivas.map(r => r.id).join(", ")}`);
+  }
+}
+function inventario(r){
+  const regresso = mortas.delete(r.id);
+  let novas = 0;
+  for (const cid of r.chunks){ if (catalogo.has(cid) && !catalogo.get(cid).has(r.id)){ catalogo.get(cid).add(r.id); novas++; lider.alterado = true; } }
+  if (regresso) log("REGRESSO", `${r.id} com ${r.chunks.size} chunks`);
+  log("INVENTARIO", `${r.id}: ${r.chunks.size} chunks, ${novas} cópias voltam ao catálogo`);
+}
+
+// ---------------------------------------------------------------- perda do disco e recuperação total
+function perderDisco(){
+  if (!lider.disco) return;
+  lider.disco = false; lider.aberto = 5; catalogo = new Map(); mortas = new Set();
+  log("ERRO", `líder perdeu o disco: catálogo, registos.log e selados/ (LSN ${lsn+1}–${lsn+5} estavam no chunk aberto)`);
+  $("#bNovo").disabled = false; $("#bDisco").disabled = true;
+}
+function recuperarTudo(){
+  $("#bNovo").disabled = true; lider.recuperando = true; lider.disco = true;
+  log("RECUPERACAO", "só master.key e replicas.txt: MANIFESTO? em tpf-ctl");
+  const ligadas = Object.values(reps).filter(r => r.viva && r.estado !== "MORTA");
+  ligadas.forEach(r => msg("L", r.id, css("--man"), "MANIFESTO?"));
+  setTimeout(() => {
+    ligadas.forEach(r => msg(r.id, "L", css("--man"), "v" + r.man));
+    const vs = ligadas.map(r => r.id + "=v" + r.man).join(", ");
+    const max = Math.max(0, ...ligadas.map(r => r.man));
+    log("MANIFESTOS", vs);
+    ligadas.filter(r => r.man < max).forEach(r => log("MANIFESTO-IGNORADO", `v${r.man} de ${r.id} (inferior a v${max})`));
+    log("MANIFESTO-ACEITE", `v${max}: a versão mais alta que autentica`);
+    // catálogo do manifesto + inventários
+    for (const c of chunks) catalogo.set(c.id, new Set());
+    ligadas.forEach(r => { msg("L", r.id, css("--hub"), "INVENTARIO?"); for (const cid of r.chunks) if (catalogo.has(cid)) catalogo.get(cid).add(r.id); });
+    setTimeout(() => {
+      for (const c of chunks){ const rs = [...catalogo.get(c.id)]; if (rs.length) msg(rs[0], "L", css("--ack"), "DATA " + c.id); }
+      log("RECUPERADO", `1;${lsn};${lsn} — LSN ${lsn+1}–${lsn+5} perdidos (chunk aberto)`);
+      lider.recuperando = false; lider.versao = max; lider.alterado = true; $("#bDisco").disabled = false;
+    }, 1200 / vel);
+  }, 1400 / vel);
+}
+
+// ---------------------------------------------------------------- relógio (setInterval: funciona também em headless)
+function passo(){
+  if (!correr) return;
+  t += 0.1 * vel;
+  for (const r of Object.values(reps)){
+    if (r.viva && r.pausa <= t && t - r.ultimoHb >= 2) r.ultimoHb = t;
+    const e = estadoDe(r);
+    if (e !== r.estado){ log("ESTADO", `${r.id} ${r.estado} → ${e}`); r.estado = e; }
+  }
+  if (t - ultimoReconc >= 5){ ultimoReconc = t; reconciliar(); }
+  msgs = msgs.filter(m => t - m.ini < m.dur);
+  desenhar();
+}
+setInterval(passo, 100);
+
+// ---------------------------------------------------------------- desenho
+const cena = $("#cena");
+const POS = {L:[380,62]};
+Object.values(reps).forEach(r => POS[r.id] = [r.x + 70, 250]);
+function desenhar(){
+  cena.innerHTML = "";
+  const ink = css("--ink"), mut = css("--mut"), line = css("--line"), card = css("--card"), soft = css("--soft");
+  // líder
+  el("rect", {x:230, y:12, width:300, height:110, rx:12, fill:card, stroke: lider.disco ? css("--lider") : css("--morta"), "stroke-width":2}, cena);
+  txt(244, 34, lider.disco ? (lider.recuperando ? "Líder novo · a recuperar" : "Líder · catálogo + selados/") : "Líder · disco perdido", {fill:ink, "font-weight":700, "font-size":14}, cena);
+  txt(244, 52, `manifesto v${lider.versao} · R=${R}`, {fill:mut, "font-size":12, "font-family":"var(--mono)"}, cena);
+  chunks.forEach((c, i) => {
+    const y = 66 + Math.floor(i / 3) * 16, x = 244 + (i % 3) * 96;
+    const s = catalogo.get(c.id);
+    el("rect", {x, y:y-10, width:10, height:10, rx:2, fill:c.cor}, cena);
+    txt(x + 14, y, s ? `${c.id}:${[...s].join("")}` : `${c.id}: ?`, {fill: s && naoMortas(c.id).length < R ? css("--susp") : ink, "font-size":11.5, "font-family":"var(--mono)"}, cena);
+  });
+  // réplicas
+  for (const r of Object.values(reps)){
+    const cor = r.viva ? css(r.estado === "VIVA" ? "--viva" : r.estado === "SUSPEITA" ? "--susp" : "--morta") : css("--morta");
+    el("line", {x1:POS.L[0], y1:122, x2:POS[r.id][0], y2:200, stroke:line, "stroke-dasharray": r.viva ? "" : "4 4"}, cena);
+    el("rect", {x:r.x, y:200, width:140, height:200, rx:12, fill:card, stroke:cor, "stroke-width":2.5}, cena);
+    txt(r.x + 10, 222, `${r.id} · ${r.q} MB`, {fill:ink, "font-weight":700}, cena);
+    txt(r.x + 10, 240, r.viva ? (r.pausa > t ? "suspensa" : r.estado) : "terminada", {fill:cor, "font-size":12.5}, cena);
+    txt(r.x + 10, 258, `manifesto v${r.man}`, {fill:css("--man"), "font-size":12, "font-family":"var(--mono)"}, cena);
+    el("rect", {x:r.x + 10, y:266, width:120, height:7, rx:3, fill:soft}, cena);
+    el("rect", {x:r.x + 10, y:266, width:Math.min(120, 120 * r.usados / r.q), height:7, rx:3, fill:css("--dur")}, cena);
+    [...r.chunks].forEach((cid, k) => {
+      const c = chunks.find(x => x.id === cid); if (!c) return;
+      const x = r.x + 10 + (k % 5) * 25, y = 284 + Math.floor(k / 5) * 26;
+      el("rect", {x, y, width:21, height:21, rx:4, fill:c.cor, opacity: r.viva ? 1 : .45, stroke: r.mexido.has(cid) ? css("--rej") : "none", "stroke-width":3}, cena);
+      txt(x + 3, y + 14, cid, {fill:"#fff", "font-size":9.5, "font-family":"var(--mono)"}, cena);
+    });
+  }
+  // mensagens
+  for (const m of msgs){
+    const a = POS[m.de], b = POS[m.para], p = Math.min(1, (t - m.ini) / m.dur);
+    const ay = m.de === "L" ? 122 : 200, by = m.para === "L" ? 122 : 200;
+    const x = a[0] + (b[0] - a[0]) * p, y = ay + (by - ay) * p;
+    el("circle", {cx:x, cy:y, r:6, fill:m.cor}, cena);
+    txt(x + 8, y - 6, m.rot, {fill:m.cor, "font-size":11, "font-family":"var(--mono)", "font-weight":700}, cena);
+  }
+  // indicadores
+  const menos = chunks.filter(c => catalogo.has(c.id) && naoMortas(c.id).length < R).length;
+  const mais = chunks.filter(c => catalogo.has(c.id) && naoMortas(c.id).length > R).length;
+  $("#kpi").innerHTML = `<span>t <b>${t.toFixed(0)} s</b></span><span>chunks <b>${chunks.length}</b></span><span>&lt; R <b>${menos}</b></span><span>&gt; R <b>${mais}</b></span><span>manifesto <b>v${lider.versao}</b></span>`;
+}
+
+// ---------------------------------------------------------------- controlos
+function controlos(){
+  const box = $("#repCtl"); box.innerHTML = "";
+  for (const r of Object.values(reps)){
+    const d = document.createElement("div"); d.className = "card";
+    d.innerHTML = `<b>${r.id}</b> <span class="mono" style="color:var(--mut)">${r.q} MB</span><br>
+      <button class="btn warn" data-a="matar">terminar</button> <button class="btn" data-a="voltar">regressar</button>
+      <button class="btn" data-a="pausa">pausa 8 s</button> <button class="btn" data-a="mexer">alterar 1 byte</button>`;
+    d.querySelectorAll("button").forEach(b => b.onclick = () => acao(r.id, b.dataset.a));
+    box.appendChild(d);
+  }
+}
+function acao(id, a){
+  const r = reps[id];
+  if (a === "matar" && r.viva){ r.viva = false; log("FALHA", `${id} terminada (kill -9)`); }
+  if (a === "voltar" && !r.viva){ r.viva = true; r.ultimoHb = t; r.estado = "VIVA"; log("LIGADA", `${id} autenticada (Ed25519)`); if (lider.disco && !lider.recuperando) inventario(r); }
+  if (a === "pausa" && r.viva){ r.pausa = t + 8; log("PAUSA", `${id} suspensa 8 s (como kill -STOP)`); }
+  if (a === "mexer"){ const c = [...r.chunks][0]; if (c){ r.mexido.add(c); log("ADULTERACAO", `byte alterado em ${id}/${c}.bin`); } }
+}
+$("#bReg").onclick = novoChunk;
+$("#bPlay").onclick = () => { correr = !correr; $("#bPlay").textContent = correr ? "⏸ pausa" : "▶ continuar"; };
+$("#vel").onchange = e => vel = +e.target.value;
+$("#selR").onchange = e => { R = +e.target.value; lider.alterado = true; log("CONFIG", "R → " + R + " (o reconciliador converge)"); };
+$("#bDisco").onclick = perderDisco;
+$("#bNovo").onclick = recuperarTudo;
+controlos();
+for (let i = 0; i < 3; i++) setTimeout(novoChunk, 300 + i * 500);
+
+// ---------------------------------------------------------------- Figura 4
+const FIG = [
+  {t:"5", cat:"c1: A, D, C", man:"—", ev:"c1 selado (LSN 1–40), colocado em A, D, C; DURAVEL com os ACK de A e D", c:{c1:"ADC"}, st:{}},
+  {t:"15", cat:"c1: A, D, C · c2: D, A, B · c3: A, C, D", man:"—", ev:"três chunks, cada um com três cópias (B, com 2 MB, só recebeu c2)", c:{c1:"ADC",c2:"DAB",c3:"ACD"}, st:{}},
+  {t:"16", cat:"igual", man:"v1 nas quatro", ev:"primeiro manifesto, enviado a todas as réplicas", c:{c1:"ADC",c2:"DAB",c3:"ACD"}, st:{}, man1:{A:1,B:1,C:1,D:1}},
+  {t:"20–49", cat:"igual, A SUSPEITA a partir de 25", man:"v1", ev:"A falhou; as cópias de A ainda contam (troca 30 s de exposição por não reparar a cada reinício)", c:{c1:"ADC",c2:"DAB",c3:"ACD"}, st:{A:"SUSPEITA"}, man1:{A:1,B:1,C:1,D:1}},
+  {t:"50", cat:"c1: D, C · c2: D, B · c3: C, D", man:"v1", ev:"A MORTA: as suas cópias saem do catálogo; três chunks subreplicados", c:{c1:"DC",c2:"DB",c3:"CD"}, st:{A:"MORTA"}, man1:{A:1,B:1,C:1,D:1}},
+  {t:"51", cat:"c1: D, C, B · c2: D, B, C · c3: C, D, B", man:"v2 em B, C, D", ev:"REPARACAO a partir de selados/; R reposto sem intervenção", c:{c1:"DCB",c2:"DBC",c3:"CDB"}, st:{A:"MORTA"}, man1:{A:1,B:2,C:2,D:2}},
+  {t:"55", cat:"perdido com o disco de L1", man:"v2", ev:"L1 perde o disco; LSN 91–95 estavam no chunk aberto", c:{}, st:{A:"MORTA"}, man1:{A:1,B:2,C:2,D:2}, semLider:true},
+  {t:"62", cat:"de v2 + inventários; A volta a contar", man:"v2", ev:"L2 aceita v2 (a mais alta que autentica), ignora v1 de A; cada chunk com 4 cópias", c:{c1:"DCBA",c2:"DBCA",c3:"CDBA"}, st:{}, man1:{A:1,B:2,C:2,D:2}},
+  {t:"63", cat:"c1: D, C, A · c2: D, C, A · c3: C, D, A", man:"v3", ev:"EXCESSO: DELETE em B, a réplica com menos espaço livre", c:{c1:"DCA",c2:"DCA",c3:"CDA"}, st:{}, man1:{A:3,B:3,C:3,D:3}},
+  {t:"65", cat:"igual", man:"v3", ev:"FETCH de c1, c2, c3; RECUPERADO LSN 1–90; 91–95 não existem", c:{c1:"DCA",c2:"DCA",c3:"CDA"}, st:{}, man1:{A:3,B:3,C:3,D:3}},
+];
+let fi = 0;
+const COR3 = {c1:"#4263eb", c2:"#f59f00", c3:"#12b886"};
+function fig(){
+  const f = FIG[fi], s = $("#figSvg"); s.innerHTML = "";
+  const ink = css("--ink"), mut = css("--mut"), card = css("--card");
+  el("rect", {x:290, y:10, width:180, height:52, rx:10, fill:card, stroke: f.semLider ? css("--morta") : css("--lider"), "stroke-width":2}, s);
+  txt(304, 32, f.semLider ? "L1 sem disco" : (+f.t.split("–")[0] >= 62 ? "Líder L2" : "Líder L1"), {fill:ink, "font-weight":700}, s);
+  txt(304, 50, "t = " + f.t + " s", {fill:mut, "font-size":12, "font-family":"var(--mono)"}, s);
+  ["A","B","C","D"].forEach((id, i) => {
+    const x = 30 + i * 185, est = f.st[id] || "VIVA";
+    const cor = css(est === "VIVA" ? "--viva" : est === "SUSPEITA" ? "--susp" : "--morta");
+    el("line", {x1:380, y1:62, x2:x + 75, y2:100, stroke:css("--line")}, s);
+    el("rect", {x, y:100, width:150, height:130, rx:10, fill:card, stroke:cor, "stroke-width":2.5}, s);
+    txt(x + 10, 122, `${id} · ${[8,2,4,6][i]} MB · ${est}`, {fill:ink, "font-weight":700, "font-size":13}, s);
+    if (f.man1) txt(x + 10, 140, "manifesto v" + f.man1[id], {fill:css("--man"), "font-size":12, "font-family":"var(--mono)"}, s);
+    let k = 0;
+    for (const c in f.c) if (f.c[c].includes(id)){ el("rect", {x:x + 10 + k * 40, y:160, width:34, height:34, rx:6, fill:COR3[c]}, s); txt(x + 18 + k * 40, 182, c, {fill:"#fff", "font-size":12, "font-family":"var(--mono)"}, s); k++; }
+  });
+  $("#fT").textContent = `passo ${fi + 1} de ${FIG.length}`;
+  $("#fTxt").textContent = f.ev;
+  $("#fTab tbody").innerHTML = FIG.map((x, i) => `<tr class="${i === fi ? "on" : ""}"><td>${x.t}</td><td>${x.cat}</td><td>${x.man}</td><td>${x.ev}</td></tr>`).join("");
+}
+$("#fSeg").onclick = () => { fi = Math.min(FIG.length - 1, fi + 1); fig(); };
+$("#fAnt").onclick = () => { fi = Math.max(0, fi - 1); fig(); };
+fig();
+
+// ---------------------------------------------------------------- #demo (gravação automática)
+if (location.hash === "#demo"){
+  vel = 4; $("#vel").value = "4";
+  const seq = [
+    [2500, () => novoChunk()], [1500, () => acao("A", "matar")],
+    [17000, () => acao("A", "voltar")], [6000, () => acao("C", "mexer")],
+    [9000, () => perderDisco()], [2500, () => recuperarTudo()],
+  ];
+  let acc = 0; for (const [d, f] of seq){ acc += d; setTimeout(f, acc); }
+}
+</script>
+</body>
+</html>

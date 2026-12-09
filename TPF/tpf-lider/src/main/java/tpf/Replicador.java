@@ -57,6 +57,12 @@ final class Replicador implements PubSubHub.Lider {
     private PubSubHub hub;
 
     private final Map<String, Pendente> pendentes = new HashMap<>();
+    // E2-04: STORE de reparação enviados pelo Reconciler e ainda sem ACK (a reserva é libertada no ACK_TIMEOUT_MS;
+    // se faltar uma cópia, a ronda seguinte do reconciliador volta a tentar)
+    private final Map<String, Pendente> reparacoes = new HashMap<>();
+    private volatile Reconciler reconciler;
+    private volatile Recovery recovery;
+    private volatile Desafios desafios;
     // chunkId → réplicas a quem foi enviado STORE (condição 3 do ACK; mantém-se depois de as rondas acabarem)
     private final Map<String, Set<String>> enviados = new HashMap<>();
     // chunkId → tamanho, para ACK que cheguem depois de a ronda acabar
@@ -79,6 +85,68 @@ final class Replicador implements PubSubHub.Lider {
         this.hub = hub;
     }
 
+    // E2-04: destinos das mensagens novas
+    void ligar(Reconciler reconciler, Recovery recovery, Desafios desafios) {
+        this.reconciler = reconciler;
+        this.recovery = recovery;
+        this.desafios = desafios;
+    }
+
+    static String store(Sealed s) {
+        Base64.Encoder b64 = Base64.getEncoder();
+        return "STORE;" + s.chunkId + ";" + b64.encodeToString((s.hdr() + "\n").getBytes(StandardCharsets.UTF_8))
+                + ";" + b64.encodeToString(s.cifrado);
+    }
+
+    // ------------------------------------------------------------------ reparação (E2-04)
+
+    // chunk com colocação inicial em curso ou com STORE de reparação à espera de ACK
+    synchronized boolean ocupado(String chunkId) {
+        return pendentes.containsKey(chunkId) || reparacoes.containsKey(chunkId);
+    }
+
+    synchronized int reparacoesEmCurso() {
+        return reparacoes.size();
+    }
+
+    // chamado pelo Reconciler com o monitor do Replicador já seguro (synchronized é reentrante): envia STORE
+    // aos destinos (já reservados por reserveAndChoose); o ACK válido segue o caminho normal da E2-03
+    synchronized void enviarReparacao(Sealed s, long tamanho, List<String> destinos) {
+        Pendente p = reparacoes.computeIfAbsent(s.chunkId, k -> new Pendente(s.chunkId, tamanho, store(s)));
+        tamanhos.put(s.chunkId, tamanho);
+        Set<String> tentadas = enviados.computeIfAbsent(s.chunkId, k -> new LinkedHashSet<>());
+        for (String id : destinos) {
+            tentadas.add(id);
+            p.aguardam.add(id);
+            if (hub != null) hub.publish(Wire.topicoReplica(id), p.store);
+        }
+        if (p.fim != null) p.fim.cancel(false);
+        p.fim = agenda.schedule(() -> fimReparacao(s.chunkId), Wire.ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    }
+
+    synchronized void fimReparacao(String chunkId) {
+        Pendente p = reparacoes.remove(chunkId);
+        if (p == null) return;
+        for (String id : p.aguardam) {
+            reg.libertar(id, p.tamanho);
+            ev.evento("REPARACAO-SEM-ACK", chunkId + " " + id + " (a próxima ronda do reconciliador volta a tentar)");
+        }
+    }
+
+    // uma cópia deixou de existir (DELETE, POSSE_FALHOU, INTEGRIDADE): um ACK repetido dela volta a ser aceite
+    // só se houver um novo STORE
+    synchronized void esquecerEnvio(String chunkId, String replica) {
+        Set<String> t = enviados.get(chunkId);
+        if (t != null) t.remove(replica);
+    }
+
+    // recuperação total: os chunks obtidos das réplicas passam a contar como "enviados" a quem os tem, para
+    // um ACK repetido dessas réplicas ser aceite
+    synchronized void conhecerCopia(String chunkId, String replica, long tamanho) {
+        enviados.computeIfAbsent(chunkId, k -> new LinkedHashSet<>()).add(replica);
+        tamanhos.put(chunkId, tamanho);
+    }
+
     // chamado pelo Arquivo com o seu monitor: passa logo para a thread de replicação, para a selagem
     // (e portanto o /registar) nunca esperar pela rede
     void aoSelar(Sealed s, long lsnDe, long lsnAte) {
@@ -93,17 +161,25 @@ final class Replicador implements PubSubHub.Lider {
     // chunks de antes deste sprint): entram como SELADO sem cópias. A reparação é do sprint seguinte.
     void conhecerSelado(String chunkId, long lsnDe, long lsnAte, long tamanho) {
         if (cat.adicionar(new EntradaCatalogo(chunkId, lsnDe, lsnAte, tamanho))) {
-            ev.evento("CATALOGO", chunkId + " lsn=" + lsnDe + ".." + lsnAte + " acrescentado como SELADO, sem cópias");
+            ev.evento("CATALOGO", chunkId + " lsn=" + lsnDe + ".." + lsnAte + " acrescentado como SELADO, sem cópias"
+                    + " (o reconciliador coloca-o a partir de selados/)");
+            Desafios d = desafios;
+            if (d != null) {
+                try {
+                    d.gerar(chunkId, Sealed.ler(Wire.SELADOS, chunkId).cifrado);
+                } catch (java.io.IOException e) {
+                    ev.evento("ERRO", "desafios de " + chunkId + ": " + e.getMessage());
+                }
+            }
         }
     }
 
     synchronized void novoChunk(Sealed s, long lsnDe, long lsnAte) {
         long tamanho = s.cifrado.length;
         cat.adicionar(new EntradaCatalogo(s.chunkId, lsnDe, lsnAte, tamanho));
-        Base64.Encoder b64 = Base64.getEncoder();
-        String store = "STORE;" + s.chunkId + ";" + b64.encodeToString((s.hdr() + "\n").getBytes(StandardCharsets.UTF_8))
-                + ";" + b64.encodeToString(s.cifrado);
-        Pendente p = new Pendente(s.chunkId, tamanho, store);
+        Desafios d = desafios;
+        if (d != null) d.gerar(s.chunkId, s.cifrado);          // E2-04: desafios de posse calculados na selagem
+        Pendente p = new Pendente(s.chunkId, tamanho, store(s));
         pendentes.put(s.chunkId, p);
         tamanhos.put(s.chunkId, tamanho);
         ronda(p);
@@ -157,46 +233,51 @@ final class Replicador implements PubSubHub.Lider {
         ev.evento(tipo, detalhe);
     }
 
+    // E2-04: a réplica que se acabou de autenticar recebe o manifesto mais recente
+    @Override
+    public void ligada(String id) {
+        Reconciler r = reconciler;
+        if (r != null) r.aoLigar(id);
+    }
+
     @Override
     public void mensagem(String idLigacao, String msg) {
         String[] p = msg.split(";", -1);
-        switch (p[0]) {
-            case "HB" -> {
-                if (p.length != 4 || !p[1].equals(idLigacao)) {
-                    ev.evento("ERRO", "HB inválido de " + idLigacao + ": «" + LeaderBot.resumo(msg, 60) + "»");
-                    return;
+        try {
+            switch (p[0]) {
+                // HB;<id>;<usados>;<quota>;<versaoManifesto>;<enviadoEm>   (E2-03: só os 4 primeiros campos)
+                case "HB" -> {
+                    if ((p.length != 4 && p.length != 6) || !p[1].equals(idLigacao)) {
+                        ev.evento("ERRO", "HB inválido de " + idLigacao + ": «" + LeaderBot.resumo(msg, 60) + "»");
+                        return;
+                    }
+                    long versao = p.length == 6 ? Long.parseLong(p[4]) : 0;
+                    long enviado = p.length == 6 ? Long.parseLong(p[5]) : 0;
+                    reg.onHeartbeat(idLigacao, Long.parseLong(p[2]), Long.parseLong(p[3]), versao, enviado, System.currentTimeMillis());
                 }
-                try {
-                    reg.onHeartbeat(idLigacao, Long.parseLong(p[2]), Long.parseLong(p[3]), System.currentTimeMillis());
-                } catch (NumberFormatException e) {
-                    ev.evento("ERRO", "HB inválido de " + idLigacao + ": " + e.getMessage());
+                case "INVENTARIO" -> {
+                    Wire.Inventario inv = Wire.Inventario.decode(msg);
+                    Reconciler r = reconciler;
+                    if (r != null) r.onInventario(idLigacao, inv);
                 }
+                case "ACK" -> onAck(idLigacao, p);
+                case "DATA" -> {
+                    Recovery r = recovery;
+                    if (r != null) r.onData(idLigacao, Wire.Data.decode(msg));
+                }
+                case "POSSE" -> {
+                    Reconciler r = reconciler;
+                    if (r != null) r.onPosse(idLigacao, Wire.Posse.decode(msg));
+                }
+                case "MANIFESTO" -> {
+                    Recovery r = recovery;
+                    if (r != null) r.onManifesto(idLigacao, Wire.Manifesto.decode(msg));
+                }
+                default -> ev.evento("ERRO", "mensagem desconhecida de " + idLigacao + ": «" + LeaderBot.resumo(p[0], 20) + "»");
             }
-            case "INVENTARIO" -> inventario(idLigacao, p);
-            case "ACK" -> onAck(idLigacao, p);
-            default -> ev.evento("ERRO", "mensagem desconhecida de " + idLigacao + ": «" + LeaderBot.resumo(p[0], 20) + "»");
+        } catch (IllegalArgumentException e) {           // inclui NumberFormatException
+            ev.evento("ERRO", p[0] + " inválido de " + idLigacao + ": " + e.getMessage());
         }
-    }
-
-    // INVENTARIO;<id>;<chunkId1>,<chunkId2>,...  comparado com o catálogo (só para informação neste sprint)
-    private void inventario(String idLigacao, String[] p) {
-        if (p.length != 3 || !p[1].equals(idLigacao)) {
-            ev.evento("ERRO", "INVENTARIO inválido de " + idLigacao);
-            return;
-        }
-        Set<String> tem = new LinkedHashSet<>();
-        if (!p[2].isEmpty()) tem.addAll(List.of(p[2].split(",")));
-        int noCatalogo = 0, foraDoCatalogo = 0;
-        for (String c : tem) {
-            if (cat.copias(c).contains(idLigacao)) noCatalogo++;
-            else foraDoCatalogo++;
-        }
-        int emFalta = 0;
-        for (EntradaCatalogo e : cat.instantaneo()) {
-            if (e.replicas.contains(idLigacao) && !tem.contains(e.chunkId)) emFalta++;
-        }
-        ev.evento("INVENTARIO", idLigacao + " chunks=" + tem.size() + ";confirmadosNoCatalogo=" + noCatalogo
-                + ";semRegistoNoCatalogo=" + foraDoCatalogo + ";emFaltaNaReplica=" + emFalta);
     }
 
     // ACK;<id>;<chunkId>;<sha256>
@@ -226,17 +307,23 @@ final class Replicador implements PubSubHub.Lider {
             return;
         }
         Pendente pend = pendentes.get(chunkId);
+        Pendente rep = reparacoes.get(chunkId);
         long tamanho = tamanhos.getOrDefault(chunkId, 0L);
         if (pend != null && pend.aguardam.remove(id)) reg.confirmarReserva(id, tamanho);
+        else if (rep != null && rep.aguardam.remove(id)) reg.confirmarReserva(id, tamanho);
         else reg.confirmarReserva(id, 0);                              // ACK tardio: a reserva já tinha sido libertada
         boolean duravel = cat.confirmar(chunkId, id);
         int n = copias.size() + 1;
-        ev.evento("ACK", chunkId + " " + id + " (" + n + "/" + cat.r() + ")");
+        ev.evento("ACK", chunkId + " " + id + " (" + n + "/" + cat.r() + ")" + (rep != null ? " reparação" : ""));
         if (duravel) ev.evento("DURAVEL", chunkId + " (" + n + " ACK válidos, mínimo " + Wire.acksNecessarios(cat.r()) + ")");
         if (n >= cat.r() && pend != null) {
             if (pend.fim != null) pend.fim.cancel(false);
             for (String outra : pend.aguardam) reg.libertar(outra, pend.tamanho);
             pendentes.remove(chunkId);
+        }
+        if (rep != null && rep.aguardam.isEmpty()) {
+            if (rep.fim != null) rep.fim.cancel(false);
+            reparacoes.remove(chunkId);
         }
     }
 

@@ -238,7 +238,7 @@ final class Ensaios {
         List<EntradaCatalogo> dois = novos(antes);
         verifica(!dois.isEmpty() && dois.stream().allMatch(e -> e.estado == EntradaCatalogo.Estado.DURAVEL && e.replicas.size() == 2),
                 "2 réplicas vivas: " + resumo(dois) + " → DURAVEL e subreplicados (2/3)");
-        verifica(lider.estado().matches("(?s).*subreplicados [1-9].*"), "/estado conta-os como subreplicados");
+        verifica(lider.estado().matches("(?s).*< R [1-9].*"), "/estado conta-os como subreplicados (< R)");
         parar("r2");
         esperar(() -> estado("r2") == HeartbeatMonitor.Estado.MORTA, 15000);
         List<String> antes2 = ids();
@@ -315,7 +315,7 @@ final class Ensaios {
         for (int i = 0; igual && i < antes.size(); i++) igual = antes.get(i).linha().equals(depois.get(i).linha());
         verifica(igual, "catalogo.txt sobreviveu ao reinício: " + depois.size() + " chunks, todas as linhas iguais");
         verifica(esperar(() -> List.of("r1", "r2", "r3").stream().allMatch(r -> eventos.stream().anyMatch(x ->
-                        x.startsWith("INVENTARIO;" + r + " ") && x.contains("semRegistoNoCatalogo=0;emFaltaNaReplica=0"))), 5000),
+                        x.startsWith("INVENTARIO;" + r + " ") && x.contains("desconhecidosApagados=0;emFalta=0"))), 5000),
                 "INVENTARIO de r1, r2 e r3 consistente com o catálogo (0 em falta, 0 a mais)");
         verifica(consistente(), "catálogo consistente com os ficheiros das réplicas depois do reinício");
     }
@@ -448,7 +448,7 @@ final class Ensaios {
     static List<Path> bins(String r) throws Exception {
         List<Path> l = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(Paths.get("dados-" + r), "*.bin")) {
-            for (Path p : ds) l.add(p);
+            for (Path p : ds) if (p.getFileName().toString().matches("[0-9a-f]{64}\\.bin")) l.add(p);   // não o manifesto.bin (E2-04)
         }
         return l;
     }

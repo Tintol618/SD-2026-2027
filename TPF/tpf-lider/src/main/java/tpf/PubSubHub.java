@@ -62,6 +62,9 @@ final class PubSubHub extends WebSocketServer {
 
     enum EstadoLigacao { NOVA, DESAFIADA, AUTENTICADA }
 
+    // mensagens das réplicas cujo 2.º campo é o id da réplica que responde
+    static final Set<String> COM_ID = Set.of("HB", "INVENTARIO", "DATA", "POSSE");
+
     // estado de cada ligação (anexado ao WebSocket)
     static final class Ligacao {
         EstadoLigacao estado = EstadoLigacao.NOVA;
@@ -219,6 +222,14 @@ final class PubSubHub extends WebSocketServer {
                     }
                     paraLider = p[2];
                     idLider = l.id;            // o id autenticado da ligação, não o que vier na mensagem
+                    // E2-04: respostas com um campo <replica> só são aceites se for o id autenticado (o ACK
+                    // é verificado no Replicador, que regista ACK-REJEITADO como na E2-03)
+                    String[] q = paraLider.split(";", 3);
+                    if (COM_ID.contains(q[0]) && (q.length < 2 || !q[1].equals(l.id))) {
+                        lider.evento("ERRO", "hub: " + q[0] + " de " + l.id + " com <replica>=«"
+                                + (q.length > 1 ? LeaderBot.resumo(q[1], 32) : "") + "» descartada");
+                        return;
+                    }
                 }
                 default -> { violacao(conn, "mensagem desconhecida «" + LeaderBot.resumo(tipo, 20) + "»"); return; }
             }

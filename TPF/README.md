@@ -4,8 +4,8 @@ Trabalho prático final (Épico 2). Esta pasta tem os projetos do trabalho:
 
 | Projeto | Estado |
 |---|---|
-| `tpf-lider/` | **Sprint E2-01**: `LeaderBot` com os 7 comandos, validação dos argumentos e respostas provisórias · **Sprint E2-02**: registo durável com LSN, chunks e cifra (secção 6) · **Sprint E2-03**: hub pub/sub, registo e autenticação das réplicas, heartbeats, colocação e escrita replicada (secção 7) |
-| `tpf-replica/` | **Sprint E2-03**: `ReplicaService`, a réplica voluntária que guarda chunks cifrados (secção 7) |
+| `tpf-lider/` | **Sprint E2-01**: `LeaderBot` com os 7 comandos, validação dos argumentos e respostas provisórias · **Sprint E2-02**: registo durável com LSN, chunks e cifra (secção 6) · **Sprint E2-03**: hub pub/sub, registo e autenticação das réplicas, heartbeats, colocação e escrita replicada (secção 7) · **Sprint E2-04**: reconciliador, manifesto cifrado, `/recuperar`, recuperação total e `ArquivoCheck` (secção 8) |
+| `tpf-replica/` | **Sprint E2-03**: `ReplicaService`, a réplica voluntária que guarda chunks cifrados (secção 7) · **Sprint E2-04**: `FETCH`, `DELETE`, `MANIFESTO`, `INVENTARIO?` e `POSSE?` (secção 8) |
 
 Requisitos: **Java 17+** e **Maven 3.9+**. As dependências do líder são a **JDA** (API do Discord) e a **Java-WebSocket** (servidor do hub), descarregadas pelo Maven. A réplica não tem dependências. A cifra, o Ed25519 e o cliente WebSocket da réplica usam só o JDK.
 
@@ -77,14 +77,13 @@ Quando o bot fica online, regista os comandos **no servidor de teste** (*guild c
 | Comando | Quem | Validação | Estado |
 |---|---|---|---|
 | `/registar <texto>` | todos | texto não vazio | **E2-02**: responde com o LSN atribuído |
-| `/estado` | todos | — | **E2-03**: estado e ocupação de cada réplica, chunks `SELADO`, `DURAVEL` e subreplicados |
-| `/config r <n>` | `admin-arquivo` | `n` inteiro ≥ 1 (`/config r abc` é recusado) | provisório |
-| `/recuperar <de> <ate>` | todos | inteiros ≥ 1 e `de ≤ ate` (`/recuperar 20 10` é recusado) | provisório |
+| `/estado` | todos | — | **E2-03**: estado e ocupação de cada réplica, chunks `SELADO`, `DURAVEL` e subreplicados · **E2-04**: versão do manifesto (no líder e em cada réplica), chunks com < R, = R e > R cópias, reparações em curso |
+| `/config r <n>` | `admin-arquivo` | `n` inteiro ≥ 1 (`/config r abc` é recusado) | **E2-04**: altera R em execução; o reconciliador converge |
+| `/recuperar <de> <ate>` | todos | inteiros ≥ 1 e `de ≤ ate` (`/recuperar 20 10` é recusado) | **E2-04**: lê os registos **a partir das réplicas**; anexo se forem muitos |
 | `/replica-token` | `admin-arquivo` | — | **E2-03**: token de uso único, válido 10 min, em resposta **efémera** |
-| `/replica-remover <id>` | `admin-arquivo` | letras, dígitos, `-` e `_`, até 32 | **E2-03**: revoga a chave, desliga a réplica e tira-a da colocação |
+| `/replica-remover <id>` | `admin-arquivo` | letras, dígitos, `-` e `_`, até 32 | **E2-03**: revoga a chave, desliga a réplica e tira-a da colocação · **E2-04**: as suas cópias saem do catálogo e são repostas noutras |
 | `/rajada <n> <intervalo-ms>` | `admin-arquivo` | `n` em 1..100000, intervalo em 0..60000 | **E2-02**: injeta n registos sintéticos |
 
-- Os comandos provisórios recebem uma resposta que **ecoa os argumentos**, por exemplo «`/recuperar` recebido: de=10, ate=20 — ainda não implementado».
 - Os argumentos inválidos recebem uma mensagem de erro, visível só para quem enviou o comando.
 - Um membro **sem** `admin-arquivo` que use um comando de administração recebe «⛔ `/config` é só para membros com o papel **admin-arquivo**».
 - As mensagens escritas no canal **`#arquivo`** são registadas pelo mesmo caminho de `/registar` e o bot responde com o LSN. As mensagens de bots e de outros canais são ignoradas.
@@ -284,7 +283,7 @@ A maioria não é uma constante: `Wire.maioria(R) = ⌊R/2⌋+1`. Os `ACK` neces
 | Tópico | Quem publica | Quem subscreve | Uso |
 |---|---|---|---|
 | `tpf-r-<id>` | líder | só a réplica `<id>` | `STORE` |
-| `tpf-ctl` | líder | todas as réplicas | difusão (a partir do próximo sprint) |
+| `tpf-ctl` | líder | todas as réplicas | difusão (E2-04: `MANIFESTO?` e `INVENTARIO?` na recuperação total) |
 | `tpf-lider` | réplicas | líder (no mesmo processo, sem rede) | `HB`, `INVENTARIO`, `ACK` |
 
 ### Formato de todas as mensagens
@@ -308,8 +307,8 @@ As mensagens são de texto, com os campos separados por `;` e os binários em Ba
 
 | Mensagem | Quando |
 |---|---|
-| `HB;<id>;<usados>;<quota>` | a cada `PERIODO_HB_MS`. A quota chega ao líder por aqui |
-| `INVENTARIO;<id>;<chunkId1>,<chunkId2>,…` | depois de cada ligação autenticada |
+| `HB;<id>;<usados>;<quota>` | a cada `PERIODO_HB_MS`. A quota chega ao líder por aqui (E2-04 acrescenta `;<versaoManifesto>;<enviadoEm>`, secção 8) |
+| `INVENTARIO;<id>;<chunkId1>,<chunkId2>,…` | depois de cada ligação autenticada (E2-04: `INVENTARIO;<id>;<pedido>;<n>;<lista>`, secção 8) |
 | `ACK;<id>;<chunkId>;<sha256>` | depois de gravar o `.bin` e o `.hdr` |
 
 **Líder → réplica** (publicado em `tpf-r-<id>` e entregue tal como está):
@@ -386,7 +385,7 @@ chunkId;lsnDe;lsnAte;tamanho;replicas;estado
 - **`replicas`:** as réplicas com cópia confirmada, separadas por vírgulas.
 - **`estado`:** `SELADO` ou `DURAVEL`.
 - **Subreplicado:** um chunk com menos de R cópias. Não é um estado, por isso um chunk pode estar `DURAVEL` e subreplicado.
-- **Chunks antigos:** os que já estavam em `selados/` mas não no catálogo (por exemplo, os do E2-02) entram como `SELADO` sem cópias (evento `CATALOGO`). A reparação fica para o próximo sprint.
+- **Chunks antigos:** os que já estavam em `selados/` mas não no catálogo (por exemplo, os do E2-02) entram como `SELADO` sem cópias (evento `CATALOGO`). Desde a E2-04, o reconciliador coloca-os a partir de `selados/`.
 
 **Eventos do líder:**
 - registo e ligações: `HUB`, `TOKEN` (sem o token), `REPLICA` (registada), `LIGADA`, `DESLIGADA`, `REMOVIDA`;
@@ -485,3 +484,242 @@ O `Ensaios` corre as experiências 1–9 com réplicas reais, e um cliente WebSo
 - **Se o líder confiasse nele:** uma réplica maliciosa (ou com um erro) podia confirmar cópias **em nome de outras**, por exemplo `ACK;r1;…` enviado por `rx`. O catálogo diria que `r1` tem o chunk sem `r1` o ter recebido, e o chunk passava a `DURAVEL` com cópias fictícias.
 - **O id autenticado** foi provado com a chave privada na `PROVA` daquela ligação, por isso é o único em que se pode confiar.
 - **O ensaio 9** mostra-o: `rx` envia `ACK;r1;…` e o ACK é rejeitado (`id-…-diferente-do-da-ligacao`).
+
+## 8. Manutenção da replicação, manifesto e recuperação (Sprint E2-04)
+
+```
+                ┌──────────────────────────── processo do líder ────────────────────────────┐
+ réplicas ◄─────┤ PubSubHub ◄─► Replicador (ACK, encaminha DATA/POSSE/MANIFESTO/INVENTARIO)   │
+  (STORE, FETCH,│                  ▲   │                                                       │
+   DELETE,      │   Reconciler ────┘   └─► Recovery: FETCH → hash → open → registos            │
+   MANIFESTO,   │   (5 s: MORTA, reparar, excesso, POSSE?, INVENTARIO?, manifesto)            │
+   POSSE?,      │        │ catálogo ─ Catalog ─ catalogo.txt      desafios.txt ─ Desafios       │
+   INVENTARIO?) │        └─► manifesto = catálogo cifrado (ChunkCrypto), versão em manifesto.versao │
+                └─────────────────────────────────────────────────────────────────────────────┘
+```
+
+O sistema passa a **manter** as R cópias de cada chunk ao longo do tempo e os dados podem ser **recuperados só a partir das réplicas**: um intervalo de LSN com o líder a funcionar (`/recuperar`), ou tudo depois de o líder perder o disco (`recuperarTudo`). As réplicas continuam a guardar só texto cifrado e nunca decifram nada.
+
+### Como usar
+
+- **Arranque normal:** igual à E2-03 (`executar.bat`, `replica.bat <id> ws://<ip>:<porto> <quota> [token]`). O evento `RECONCILIADOR` confirma o período, a versão do manifesto e os desafios carregados.
+- **`/recuperar 1 500`:** responde com os registos (anexo `.txt` se forem muitos), as réplicas usadas, as falhas de integridade contornadas e os LSN em falta (por exemplo, os do chunk aberto).
+- **`/config r 4`:** o reconciliador repara ou remove cópias até todos os chunks terem 4 (acompanha com `/estado`). O valor não é guardado em disco: no arranque seguinte volta a ser `tpf.r`.
+- **Recuperação total:** apaga tudo na pasta do líder **exceto `master.key` e `replicas.txt`** e arranca o líder com as réplicas a correr. O líder deteta que falta o `catalogo.txt`, recolhe os manifestos durante 10 s, reconstrói tudo e escreve `RECUPERADO;<lsnDe>;<lsnAte>;<n>`. Só o faz se também não houver `registos.log` nem `selados/` (nunca apaga um log local).
+- **Consola** (`java -jar target/tpf-lider.jar --consola`): `config r <n>` e `recuperar <de> <ate>` além dos comandos da E2-03.
+- **Réplica:** na consola da réplica, `pausa <ms>` congela-a (sem `HB` e sem tratar mensagens), como `kill -STOP`/`kill -CONT`, que o Windows não tem.
+- **Análise:** `java -cp target/tpf-lider.jar tpf.ArquivoCheck <pastaLider> <pastaReplicas>... [falhas.txt]`.
+
+### Classes
+
+| Classe | Projeto | Papel (E2-04) |
+|---|---|---|
+| `Wire` | ambos | parâmetros novos e as 9 mensagens novas, cada uma com `encode()` e `decode(String)` (`Fetch`, `Data`, `Delete`, `Manifesto`, `PedidoManifesto`, `PedidoInventario`, `Inventario`, `PedidoPosse`, `Posse`) |
+| `Reconciler` | líder | `ronda()` a cada `RECONCILIACAO_MS`: MORTA, `repararSubreplicados`, `removerExcesso`, `desafiarPosse`, anti-entropia, `publicarManifesto`; `onInventario` |
+| `Recovery` | líder | `obter`/`pedirChunk` (FETCH ordenado por tempo de resposta), `recuperar(de, ate)`, `recuperarTudo()`, `escolher` (versão do manifesto) |
+| `Desafios` | líder | `desafios.txt`: desafios de posse pré-calculados, de uso único |
+| `Catalog` | líder | R alterável, `paraManifesto`/`deManifesto`, `adicionarReplica`, `removerReplica`, `chunksEntre`, `copiasNaoMortas`, `substituir` |
+| `HeartbeatMonitor` | líder | atraso médio dos últimos `HB` e período de graça no arranque |
+| `ArquivoCheck` | líder | análise a posteriori: 6 secções (+ tempo até `DURAVEL`) |
+| `RecuperacaoTeste`, `EnsaiosE204` | líder | 36 testes sem rede; ensaios 11(a)–(f) e falhas 1–6 com processos reais |
+| `Recuperar` | líder | texto da resposta a `/recuperar` (Discord e consola) |
+| `ReplicaService` | réplica | `FETCH`, `DELETE`, `MANIFESTO`, `MANIFESTO?`, `INVENTARIO?`, `POSSE?`, `HB` com versão, comando `pausa` |
+
+### Parâmetros
+
+| Constante | Propriedade | Valor |
+|---|---|---|
+| `RECONCILIACAO_MS` | `tpf.reconciliacao` | 5000 |
+| `MANIFESTO_MS` | `tpf.manifesto` | **30000** (justificação abaixo) |
+| `ESPERA_MANIFESTO_MS` | `tpf.esperaManifesto` | 10000 |
+| `REPARACOES_POR_RONDA` | `tpf.reparacoes` | 20 |
+| `DESAFIOS_POR_CHUNK` | — | 8 |
+| `DESAFIO_BYTES` | — | 1024 |
+
+Os da E2-03 mantêm-se (R 3, W_MIN 2, α 1, HB 2 s, SUSPEITA 6 s, MORTA 10 s, ACK_TIMEOUT 4 s, SELAGEM 5 s, chunk 64 KB, padding 4 KB, margem 64 KB).
+
+**Porquê `MANIFESTO_MS` = 30 s.** O manifesto já é publicado **sempre que o catálogo muda** (verificado em cada ronda, a cada 5 s), por isso o período só serve para o caso em que nada muda: refrescar uma réplica que perdeu uma versão. Esse caso também já é coberto de outra forma: uma réplica que se (re)liga recebe logo o manifesto mais recente. Um período curto gastaria uma cifra e um envio a todas as réplicas a cada poucos segundos sem informação nova; um muito longo deixaria uma réplica com uma versão antiga durante muito tempo se uma entrega falhasse. 30 s é 6 rondas do reconciliador, a mesma ordem de grandeza da janela de reparação.
+
+### Mensagens novas
+
+```
+FETCH;<pedido>;<chunkId>                                               líder → tpf-r-<id>
+DATA;<replica>;<pedido>;<chunkId>;<versaoChave>;<salt>;<nonce>;<dados>  réplica → tpf-lider
+DELETE;<chunkId>                                                        líder → tpf-r-<id>
+MANIFESTO;<versao>;<chunkId>;<versaoChave>;<salt>;<nonce>;<dados>       líder → tpf-r-<id> | réplica → tpf-lider
+MANIFESTO?;<pedido>                                                     líder → tpf-ctl
+INVENTARIO?;<pedido>                                                    líder → tpf-r-<id> | tpf-ctl
+INVENTARIO;<replica>;<pedido>;<n>;<chunkId>,<chunkId>,...               réplica → tpf-lider   (espontâneo: pedido "0")
+POSSE?;<pedido>;<chunkId>;<inicio>;<comprimento>;<nonce>                líder → tpf-r-<id>
+POSSE;<replica>;<pedido>;<sha256(nonce || bytes)>                       réplica → tpf-lider
+HB;<replica>;<usados>;<quota>;<versaoManifesto>;<enviadoEm>             réplica → tpf-lider   (E2-03 + 2 campos)
+```
+
+- `<pedido>` é gerado pelo líder (`f12`, `p7`, `m3`, `i5`) e associa a resposta ao pedido; uma resposta atrasada (pedido já resolvido) é descartada.
+- O hub só entrega `HB`, `INVENTARIO`, `DATA` e `POSSE` se o campo `<replica>` for o **id autenticado da ligação** (senão `ERRO` e a mensagem é descartada). O `ACK` continua a ser verificado no `Replicador`, com `ACK-REJEITADO`, como na E2-03.
+- `<enviadoEm>` deixa o líder medir o atraso dos últimos heartbeats (média móvel, peso 0,3) e pedir cada chunk primeiro à réplica mais rápida.
+
+### Réplica
+
+- **`FETCH`** → `DATA` com o `.bin` e os campos do `.hdr` tal como estão. A réplica **não verifica nem corrige**: quem verifica é o líder. Sem o chunk, não responde.
+- **`DELETE`** → apaga `.bin` e `.hdr`, desconta em `usados`, regista `REMOVIDO`.
+- **`MANIFESTO`** → guarda a mensagem em `dados-<id>/manifesto.bin` **só se a versão for superior** à guardada (temporário + `ATOMIC_MOVE`). A versão passa a ir no `HB` e aparece no `/estado`.
+- **`MANIFESTO?`** → responde com o `manifesto.bin` (se existir). **`INVENTARIO?`** → `INVENTARIO` com os chunks presentes (só nomes de 64 hex com `.bin` e `.hdr`; o `manifesto.bin` não conta).
+- **`POSSE?`** → `SHA-256(nonce || bytes[inicio, inicio+comprimento[)` do `.bin`; sem o chunk não responde.
+- Todas as operações em disco (`STORE`, `FETCH`, `DELETE`, `MANIFESTO`, inventários, `POSSE?`) correm na mesma thread (`disco`), por ordem de chegada: um inventário nunca é gerado a meio de um `STORE`.
+
+### Catálogo e manifesto
+
+- **Formato do manifesto em claro** (escolhido pelo grupo): `TPFM;1;<versao>;<n>\n` seguido das `n` linhas do `catalogo.txt`, com padding de `0x00` até um múltiplo de `PAD_BYTES`. É cifrado com `ChunkCrypto.seal` (mesmo HKDF, AES-256-GCM e `aad`), e o seu `chunkId` é o hash do texto cifrado.
+- **A versão vai dentro e fora.** A de fora (na mensagem) só serve à réplica para decidir o que guarda. O líder só confia na de dentro, autenticada pela tag GCM: um manifesto com a versão de fora alterada é recusado (`versão exterior … diferente da autenticada`).
+- **Versão persistida** em `manifesto.versao`. Depois de uma recuperação total, a seguinte é **superior à mais alta vista** nas respostas (senão as réplicas rejeitariam as novas).
+- **Cópias que contam para R:** as confirmadas em réplicas **não `MORTA`** (`VIVA` e `SUSPEITA`, `Catalog.copiasNaoMortas`).
+- **Réplica `MORTA`:** o reconciliador retira as suas cópias do catálogo (evento `MORTA;<id> (n cópias retiradas)`), como na tabela da Figura 4 em t = 50. Se regressar, o `INVENTARIO` volta a acrescentá-las e o excesso é removido.
+- **`DURAVEL` não regride:** perder cópias não tira o estado (é um facto sobre o passado); o que falta mede-se por «< R».
+
+### Reconciliador (`Reconciler.ronda`, a cada 5 s)
+
+0. **MORTA:** as cópias da réplica saem do catálogo.
+1. **`repararSubreplicados`:** cópias não `MORTA` < R → `SUBREPLICADO` (uma vez, ao entrar) e fila de prioridade com **menos cópias primeiro** (empate: LSN mais antigo); até `REPARACOES_POR_RONDA`. Destino com `reserveAndChoose`, excluindo quem já tem o chunk. Bytes de `selados/` (se o hash ainda conferir) ou de `FETCH` a uma réplica viva, **verificados** (hash e tag GCM) antes de serem reenviados. `STORE`, e o `ACK` segue o caminho da E2-03. Evento `REPARACAO;<chunkId>;<origem>;<destino>` (origem `lider` ou a réplica do `FETCH`).
+2. **`removerExcesso`:** > R → `EXCESSO`; `DELETE` às réplicas `VIVA` com **menos espaço livre** até restarem R; `REMOVIDO`.
+3. **`desafiarPosse`:** **um** `POSSE?` por ronda, chunk e réplica `VIVA` ao acaso, com um desafio ainda não usado. Resposta errada → `POSSE_FALHOU`, a cópia sai do catálogo e é apagada na réplica (senão o inventário seguinte voltava a contá-la), e a ronda seguinte repara. Sem resposta em `ACK_TIMEOUT_MS`: `POSSE_FALHOU` só se a réplica continuou a mandar `HB` depois do desafio; se também deixou de os mandar, o resultado é `POSSE-INCONCLUSIVO` e quem decide é o detetor de falhas (uma réplica suspensa uns segundos não perde as cópias).
+4. **Anti-entropia:** um `INVENTARIO?` por ronda, rodando pelas réplicas `VIVA`. Assim, chunks apagados numa réplica que nunca se desligou também são detetados (`INVENTARIO-EM-FALTA`).
+5. **`publicarManifesto`:** se o catálogo mudou desde o último, ou a cada `MANIFESTO_MS`: serializa, cifra, versão+1, `MANIFESTO` a todas as `VIVA`; evento `MANIFESTO;<versao>;…`. Uma réplica que se liga recebe o mais recente.
+
+**`onInventario(replica, chunkIds)`:** acrescenta as cópias de chunks conhecidos que não estavam registadas, retira as que o catálogo lhe atribuía e ela já não tem, e envia `DELETE` dos chunks que o catálogo não conhece; `REGRESSO` se a réplica estava `MORTA`.
+
+**Período de graça no arranque.** Uma réplica de `replicas.txt` sem nenhum `HB` desde o arranque do líder fica `SUSPEITA` (e não `MORTA`) durante `MORTA_MS + BACKOFF_MAX_MS` = 40 s: depois de um reinício do líder, as réplicas podem demorar até 30 s a voltar (backoff), e declará-las `MORTA` logo provocaria a reparação de todos os chunks.
+
+### Desafios de posse (`desafios.txt`)
+
+`chunkId;inicio;comprimento;nonce;esperado`. Na selagem (e quando a recuperação obtém e verifica os bytes de um chunk), o líder escolhe 8 intervalos aleatórios de 1024 bytes, um nonce de 16 bytes para cada, e guarda `esperado = SHA-256(nonce || bytes)`. Um desafio usado sai do ficheiro e nunca se repete.
+
+### Recuperação
+
+- **Parcial (`Recovery.recuperar`):** `chunksEntre(de, ate)` → para cada chunk, as réplicas não `MORTA` que o têm, **da mais rápida para a mais lenta**; `FETCH`, espera `DATA` até `ACK_TIMEOUT_MS`; **`SHA-256(dados) = chunkId` antes de decifrar**, depois `ChunkCrypto.open`. Falha → `INTEGRIDADE;<chunkId>;<replica>;<motivo>`, cópia retirada e apagada, réplica seguinte; sem resposta → réplica seguinte, sem `INTEGRIDADE`. Ordena por LSN e indica os LSN em falta. **Não lê `selados/` nem `registos.log`.**
+- **Total (`Recovery.recuperarTudo`):** trinco → `master.key` → hub → `MANIFESTO?` em `tpf-ctl` repetido a cada 2 s durante 10 s → `escolher` (versão mais alta que autentica) → `deManifesto` → `INVENTARIO?` em `tpf-ctl` e `aplicarInventario` de todos os inventários recebidos → `pedirChunk` de todos → `selados/`, `registos.log` e `catalogo.txt` reescritos de forma atómica → `RECUPERADO` → o `Arquivo` abre e retoma no LSN seguinte. Os chunks recuperados ganham desafios de posse novos.
+- **Chunks fora do manifesto.** Um chunk que um inventário mostra mas o manifesto escolhido não conhece (selado depois da última versão) não é apagado logo: o líder pede-o, e se o hash e a tag GCM autenticarem (só o líder tem a chave, por isso uma réplica não o consegue fabricar) reintegra-o no catálogo com o intervalo de LSN lido de dentro (evento `RECUPERADO-FORA-DO-MANIFESTO`). Só o que não autentica é apagado.
+
+**Janela de durabilidade.** Um registo escrito em *t* fica `DURAVEL` no máximo em *t* + `SELAGEM_MS` + `ACK_TIMEOUT_MS` = *t* + 9 s (sem contar transmissão). Se o disco do líder se perder nesse intervalo, perde-se: os do chunk aberto («nunca selados») e os selados ainda sem 2 ACK. Medido nos ensaios: ver a secção 13.
+
+### Sincronização entre threads
+
+**Threads:** JDA; callbacks do WebSocket (ACK, HB, INVENTARIO, DATA, POSSE); `selagem`; `replicacao` (colocação inicial, fim de ronda, estados a cada 500 ms); `reconciliador`; `recuperar` (uma por `/recuperar`); `rajada`.
+
+| Estrutura partilhada | Usada por | Proteção |
+|---|---|---|
+| `Catalog` | Replicador (ACK), Reconciler, Recovery, `/estado` | métodos `synchronized`; `copiasNaoMortas` copia sob o monitor e só depois consulta o registo |
+| `ReplicaRegistry` | WebSocket (HB), Replicador, Reconciler, Recovery, `/estado` | métodos `synchronized`; escolha + reserva numa só secção |
+| `Replicador` (colocações e reparações em curso, STORE enviados) | replicação, WebSocket (ACK), Reconciler | métodos `synchronized`; **o Reconciler decide com este monitor** |
+| `Desafios` | Replicador (selagem), Reconciler, Recovery | métodos `synchronized` |
+| `Reconciler.posses`, `Recovery.fetches` | reconciliador / recuperação e WebSocket (respostas) | `ConcurrentHashMap` (pedido → resposta) |
+| `Recovery.manifestos`, `Reconciler.guardados` | WebSocket e recuperação total | `CopyOnWriteArrayList` / `ConcurrentHashMap` |
+
+**O reconciliador nunca lê o catálogo a meio de um `ACK`.** O `ACK` é processado em `Replicador.onAck`, que é `synchronized` e faz `cat.confirmar` com esse monitor seguro. O reconciliador toma todas as decisões de reparação, excesso e inventário dentro de `synchronized (rep)`, e regista a reparação em curso (`enviarReparacao`) antes de sair. Logo, ou vê a cópia já confirmada, ou o `ACK` só é processado depois de a decisão (e o registo da reparação) estar tomada; além disso salta os chunks com colocação ou reparação em curso (`Replicador.ocupado`). O `FETCH` (que espera pela rede) é feito fora do monitor, e a seguir volta-se a contar as cópias antes de enviar. A ordem dos monitores continua `Replicador → ReplicaRegistry/Catalog/Desafios`, e estes nunca chamam ninguém: não há espera circular.
+
+### Falhas introduzidas (só para os ensaios)
+
+| Falha | Como se ativa |
+|---|---|
+| 1. Reserva desativada | líder `-Dtpf.falha=semReserva` |
+| 2. `chunkId` sobre o texto em claro | líder `-Dtpf.falha=idClaro` |
+| 3. `ACK` antes de gravar e terminar | réplica `-Dtpf.falha=ackAntes` |
+| 4. Reconciliador só conta `VIVA` | líder `-Dtpf.falha=soVivas` + `pausa 10000` na réplica |
+| 5. `recuperarTudo` aceita o primeiro manifesto | líder `-Dtpf.falha=primeiroManifesto` |
+| 6. `nonce` fixo a zero | líder `-Dtpf.falha=nonceFixo` |
+
+### Ensaios
+
+```
+java -jar target/tpf-lider.jar --teste                     # 21 + 24 + 23 + 36 testes sem rede
+cd <pasta de trabalho>
+java -Dtpf.porto=8770 -cp tpf-lider.jar tpf.EnsaiosE204 tpf-lider.jar tpf-replica.jar [a b c d e f f1 … f6]
+```
+
+Cada ensaio corre numa pasta própria (`e204-<nome>-…`), com o líder em `--consola` e as réplicas como processos reais; as falhas são `destroyForcibly` (o `kill -9` do Windows) e `pausa <ms>`. Antes de apagar o disco do líder, o `registos.log` e os eventos vão para `referencia/`, que o `ArquivoCheck` usa como execução de referência. Resultados em [RELATORIO-E2-04.md](RELATORIO-E2-04.md).
+
+### Secção 13 · Valores medidos
+
+Corrida completa de `EnsaiosE204` (55 verificações, 0 falhas), com 4 réplicas A 8 MB, B 2 MB, C 4 MB, D 6 MB, R = 3, α = 1, salvo indicação. Chunks de 8 KB em 11(b)–(f) (64 KB em 11(a)) para que os ensaios durem minutos. Em 11(b) as quotas estão à escala 1:10 (800/200/400/600 KB) e a margem é de 8 KB. Pormenores em [RELATORIO-E2-04.md](RELATORIO-E2-04.md).
+
+| Métrica | Valor |
+| --- | --- |
+| Tempo de um registo até `DURAVEL` (médio / máximo, s) | 1,1 / 5,2 (médias por ensaio de 0,5 a 2,7 s; o máximo é um registo à espera da selagem por tempo, 5 s) |
+| Volume guardado até ao primeiro `SUBREPLICADO`: α = 0 / 1 / 2 (MB, escala 1:10) | 0,39 / 0,50 / 0,52 |
+| Desvio-padrão da ocupação relativa no fim de 11(b): α = 0 / 1 / 2 (pontos percentuais) | 23,3 / 10,7 / 10,8 |
+| Início da reparação após a falha de uma réplica (mínimo / médio / máximo, s) | 11,9 / 11,9 / 11,9 (= momento em que fica `MORTA`; a 1.ª `REPARACAO` sai na mesma ronda) |
+| Duração da reparação, de `MORTA` ao último `ACK` (s) | 0,1 / 2,1 / 5,6 (3, 17 e 31 chunks; 31 > 20 por ronda obriga a 2 rondas) |
+| Convergência após `/config r` (2 / 4 / 3, s) | 3,8 / 5,6 / 4,8 |
+| Parte dos chunks novos recebida pela réplica E em 11(d) (%) | 67 (6 de 9) |
+| Chunks com número de cópias diferente de R no fim de cada ensaio | 0 em 11(a), (c), (d), (e), (f); 11(b) termina de propósito no primeiro `SUBREPLICADO` (2 / 5 / 2 chunks com < R) |
+| Ocorrências de texto em claro nas pastas das réplicas | 0 em todos os ensaios e falhas |
+
+| Cenário (ensaio) | Escritas aceites durante a falha? | Menor número de cópias de um chunk | Registos perdidos | Quem detetou e quando | Reposição sem intervenção? |
+| --- | --- | --- | --- | --- | --- |
+| Falha de uma réplica (c) | sim (a rajada continuou; chunks novos para as outras 3) | 2 | 0 | detetor de falhas: `MORTA` a +11,9 s; reconciliador repara na mesma ronda | sim; no regresso, `INVENTARIO` + `EXCESSO`/`DELETE` (3, 17 e 31 cópias) |
+| Perda do disco do líder (e) | não (sem líder não há escritas) | 3 (as réplicas não foram afetadas) | 22 (LSN 162–183, todos do chunk aberto; 0 selados sem `DURAVEL`; 0 duráveis) | o líder novo no arranque (falta `catalogo.txt`); `RECUPERADO;1;161;161` | sim (`recuperarTudo`, retoma no LSN 162) |
+| Manifesto antigo numa réplica (e) | — | 3 | 0 duráveis | `recuperarTudo`: `MANIFESTO-IGNORADO v1 de B (inferior a v5)` | sim, aceite a v5 |
+| Byte alterado (f) | sim | 2 (de facto) | 0 | **não detetado em 3 min** nesta corrida: `/recuperar` leu todos os chunks de A, e os desafios (1 KB de 8 KB, um por ronda) não calharam nesse byte. Numa corrida anterior foi `INTEGRIDADE` a +0,3 s, reposta a +2,1 s | só depois de detetado |
+| Chunks trocados (f) | sim | 2 | 0 | um por `POSSE_FALHOU` a +16,3 s (reposto a +26,4 s); o outro não foi desafiado em 3 min (numa corrida anterior: `INTEGRIDADE` a +0,1 s) | sim, os detetados |
+| Chunks apagados sem falha do processo (f) | sim | 2 | 0 | `INVENTARIO-EM-FALTA` (anti-entropia) a +1,2 s, os três | sim, a +6,2 s |
+
+**Falhas introduzidas** (cada uma com o código correto reposto entre elas):
+
+| Falha introduzida | Lado onde surgiu | Detetada por `ArquivoCheck`? | O que permitiu concluir |
+| --- | --- | --- | --- |
+| Reserva de espaço desativada, `/rajada 200 0` com chunks de 1 KB¹ | réplica: `STORE` recusados por `QUOTA` (26, contra 0 com o código correto) | sim, secção 3 (recusas por `QUOTA` por réplica) | sem reserva, várias escolhas seguidas veem o mesmo espaço livre e excedem a quota; a escolha e a reserva têm de ser atómicas |
+| `chunkId` sobre o texto em claro | réplica: todos os `STORE` recusados (hash ≠ id); líder: 0 `DURAVEL` | sim, secção 2 (todos os chunks com 0 cópias) | só o hash do cifrado é verificável por quem não tem a chave; com o do claro, o id revelaria conteúdos iguais |
+| Réplica que publica `ACK` antes de gravar e termina | líder: o catálogo conta uma cópia que não existe | sim, secção 2 (catálogo difere das pastas em 1 chunk; 0 depois da reparação) | o `ACK` é uma promessa: tem de sair só depois do `ATOMIC_MOVE`; aqui o erro só se corrige porque a réplica morreu e foi declarada `MORTA` |
+| Reconciliador que só conta `VIVA`, réplica suspensa 10 s (`MORTA_MS` = 30 s) | líder: 5 `REPARACAO` durante a suspensão e 2 `REMOVIDO` no regresso (0 e 0 com o código correto) | não diretamente (termina com R cópias); vê-se nos eventos | contar `SUSPEITA` evita tráfego inútil em reinícios curtos |
+| `recuperarTudo` aceita o primeiro manifesto (manifesto antigo em A, B, C; D atrasada 5 s) | líder: aceitou a v1 de C (0 chunks) em vez da v4 de D | não (0 perdidos) | o catálogo ficou vazio e os 11 chunks só foram salvos porque os inventários os mostraram e a recuperação os abre (`RECUPERADO-FORA-DO-MANIFESTO`); uma réplica que só voltasse depois teria os seus chunks apagados como desconhecidos |
+| `nonce` fixo a zero | líder (cifra): todos os `.hdr` com o mesmo nonce | **não** (0 texto em claro, tudo com R cópias) | o `ArquivoCheck` procura texto em claro, não reutilização de nonces. Aqui a DEK é diferente por chunk (salt aleatório no HKDF), por isso o mesmo nonce não repete o par (chave, nonce); com a mesma chave, dois chunks revelariam o XOR dos claros e permitiriam forjar tags GCM |
+
+¹ Com o `/rajada 200 10` do enunciado e chunks de 8 KB, a falha não se manifestou em localhost: o `ACK` chega em milissegundos, antes da escolha seguinte, e o `ACK` atualiza `usados` (`confirmarReserva`). A janela em que a reserva importa é entre a escolha e o `ACK`; com chunks de 1 KB a ~70 por segundo, várias escolhas caem nessa janela.
+
+### Questões de reflexão (E2-04)
+
+**1. Porque é que é o catálogo, e não as réplicas, que torna os dados recuperáveis?**
+- Cada réplica tem um **subconjunto diferente** de chunks, com nomes que são hashes e conteúdo opaco: nenhuma sabe que chunks existem no total, que LSN tem cada um, nem onde estão os outros.
+- O catálogo é a única coisa que liga *chunk → intervalo de LSN → réplicas*. Com ele, recuperar é pedir a quem tem; sem ele, só restaria pedir tudo a todas e decifrar às cegas, sem nunca saber se falta algum chunk (um chunk perdido em todas as réplicas não deixaria rasto) nem a que intervalo pertence cada um sem o abrir.
+- Por isso o catálogo é tão crítico como a master key e é replicado como **manifesto** em **todas** as réplicas (não só em R): basta uma sobreviver.
+
+**2. Na Figura 4, o que acontece a c1 quando A regressa com o manifesto v1? Porque é v1 ignorado?**
+- O `INVENTARIO` de A volta a pôr A nas cópias de c1, que fica com 4 (> R). O reconciliador regista `EXCESSO` e apaga a cópia da réplica **com menos espaço livre** (B). A cópia de A é aceite porque o id é o hash do conteúdo: uma cópia antiga de c1 *é* c1.
+- O v1 é ignorado porque `Recovery.escolher` percorre as respostas da versão mais alta para a mais baixa e fica com a **primeira que autentica** (v2). O ensaio 11(a) mostra-o: `MANIFESTO-IGNORADO v3 de A (inferior a v5)`.
+- Uma réplica **não consegue forjar** um manifesto: não tem a master key, e qualquer byte alterado falha o hash (antes de decifrar) ou a tag GCM. Também não consegue promover um manifesto antigo mudando o número à vista: a versão que conta está dentro do texto cifrado (teste «versão à vista alterada é recusada»). O que pode fazer é devolver um antigo, e escolher o máximo entre **todas** as respostas é o que protege disso (Falha 5).
+
+**3. Que informação dá o manifesto v3 a uma réplica que o guarda?**
+- Só bytes AES-256-GCM com uma DEK derivada da master key (que a réplica não tem), com padding até 4 KB. A réplica vê: a versão (à vista), o tamanho aproximado do catálogo (em blocos de 4 KB) e a frequência com que muda.
+- Não vê LSN, autores, textos, nomes de chunks nem quem guarda o quê. O `ArquivoCheck` confirma 0 ocorrências de texto em claro nas pastas das réplicas, incluindo o `manifesto.bin`.
+
+**4. Porque é o `chunkId` calculado sobre o texto cifrado e não sobre o texto em claro? (Falha 2)**
+- Com o hash do cifrado, **quem não tem a chave consegue verificar**: a réplica confirma o que recebe (`STORE`), e o líder confirma o que lhe devolvem antes de decifrar.
+- Com o hash do claro (Falha 2), a réplica calcula o hash dos bytes que recebe, que nunca coincide com o id: **recusa todos os `STORE`** e nenhum chunk fica `DURAVEL` (medido). E o *zero-knowledge* perdia-se: o id passaria a ser uma impressão digital do conteúdo, dois chunks iguais teriam o mesmo id, e quem suspeitasse de um conteúdo podia confirmá-lo calculando o hash.
+
+**5. Onde estão, no código, o `aad`, a verificação do hash antes de decifrar e a escolha da versão mais alta?**
+- `aad`: [ChunkCrypto.java:90](tpf-lider/src/main/java/tpf/ChunkCrypto.java#L90) (`"tpf-v1" | versão | salt | nonce`), usado na cifra (linha 35) e na decifra (linha 64).
+- Hash antes de decifrar: [Recovery.java:134](tpf-lider/src/main/java/tpf/Recovery.java#L134) (chunks, antes do `ChunkCrypto.open` da linha 138) e [Recovery.java:323](tpf-lider/src/main/java/tpf/Recovery.java#L323) (manifestos, antes do `open` da linha 327); o próprio `ChunkCrypto.open` volta a verificá-lo primeiro.
+- Versão mais alta: [Recovery.java:305-317](tpf-lider/src/main/java/tpf/Recovery.java#L305-L317) (`escolher`: ordena por versão decrescente e devolve a primeira que `abrirManifesto` aceita; com a Falha 5 não ordena).
+
+**6. Que inconsistência pode ocorrer se o reconciliador ler o catálogo durante o processamento de um `ACK`? Como foi evitada?**
+- O reconciliador podia contar 2 cópias quando o `ACK` da 3.ª já estava a ser aplicado, e reparar um chunk que já tem R: um `STORE` a mais, espaço reservado à toa e, na ronda seguinte, `EXCESSO` e `DELETE`.
+- Evitado porque as decisões do reconciliador são tomadas **com o monitor do `Replicador`**, o mesmo que `onAck` segura enquanto chama `cat.confirmar`; a reparação fica registada (`enviarReparacao`) antes de o monitor ser libertado, e os chunks com colocação ou reparação em curso são saltados.
+
+**7. Porque é que as cópias de réplicas `SUSPEITA` continuam a contar? (Falha 4)**
+- As réplicas são máquinas de voluntários (portáteis): reinícios e cortes de rede de segundos são frequentes. Reparar a cada um copiaria todos os chunks dessa réplica e, quando ela voltasse, apagaria as cópias a mais: o dobro do tráfego, sem ganho.
+- No ensaio da Falha 4, com uma suspensão de 10 s, o código correto faz **0 reparações**; contando só as `VIVA`, há reparações durante a suspensão e `REMOVIDO` (excesso) no regresso (valores na secção 13). O custo da escolha certa é aceitar R − 1 cópias durante a janela de reparação.
+
+**8. No ensaio 11(e), quantos registos se perderam? Coincidem com os do chunk aberto ou à espera de `ACK`?**
+- O líder foi terminado à força a meio de `/rajada 300 100`, com o último `REGISTO` no LSN 183. A recuperação total escreveu `RECUPERADO;1;161;161`.
+- Perderam-se **22 registos (LSN 162–183)**, todos **nunca selados**: estavam no chunk aberto (≈ 2,2 s de registos a 10 por segundo, abaixo dos 5 s de `SELAGEM_MS`). Selados sem `DURAVEL`: 0. Duráveis perdidos: 0 (`ArquivoCheck`, secção 1, contra a execução de referência).
+- Coincide com a janela de durabilidade: tudo o que se perdeu foi escrito há menos de `SELAGEM_MS + ACK_TIMEOUT_MS` ≈ 9 s, e nada do que tinha chegado a `DURAVEL`.
+
+**9. Porque é que os desafios de posse são pré-calculados pelo líder e não podem ser reutilizados?**
+- O líder só tem os bytes de um chunk em certos momentos (selagem, ou depois de um `FETCH` verificado); depois pode apagá-los de `selados/`. Pré-calcular `SHA-256(nonce || bytes)` permite desafiar mais tarde sem os bytes.
+- O nonce só é revelado no próprio desafio, por isso uma réplica não pode guardar só respostas para desafios futuros (nem só o hash do chunk: o desafio é sobre um intervalo aleatório com um nonce novo).
+- Depois de revelado, porém, a réplica podia guardar aquela resposta e apagar os bytes: um desafio usado **sai do ficheiro e nunca se repete**. Por isso esgotam-se (8 por chunk, um por ronda): o líder tem de os renovar quando volta a ter os bytes (fazemo-lo na recuperação).
+
+**10. A recuperação depende de um único líder. Que problema surge ao substituí-lo por um conjunto de candidatos com a master key?**
+- A eleição das fichas anteriores (RAFT, termos) resolve *quem* escreve, mas a master key passa a existir em várias máquinas: mais superfície de ataque, e uma máquina comprometida decifra tudo.
+- Dois líderes em partições diferentes podiam publicar manifestos **com a mesma versão e conteúdo diferente**; a regra «versão mais alta» deixa de chegar: seria preciso o termo na versão (termo, contador) e só aceitar escritas com quórum.
+- Partilhar a chave com segurança exigiria mecanismos que estão fora do âmbito (partilha de segredo, rotação de chaves).
