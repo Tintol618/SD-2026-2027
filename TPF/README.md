@@ -510,6 +510,24 @@ O sistema passa a **manter** as R cópias de cada chunk ao longo do tempo e os d
 - **Réplica:** na consola da réplica, `pausa <ms>` congela-a (sem `HB` e sem tratar mensagens), como `kill -STOP`/`kill -CONT`, que o Windows não tem.
 - **Análise:** `java -cp target/tpf-lider.jar tpf.ArquivoCheck <pastaLider> <pastaReplicas>... [falhas.txt]`.
 
+### Réplicas nos computadores do grupo
+
+O hub escuta em todas as interfaces (`0.0.0.0:<porto>`), por isso cada elemento do grupo corre a réplica no seu computador e liga-se ao IP do líder:
+
+1. **No PC do líder:** `ipconfig` → endereço IPv4 (ex.: `192.168.1.20`). A firewall do Windows tem de deixar entrar o porto do hub; numa consola de administrador:
+   ```
+   netsh advfirewall firewall add rule name="TPF hub" dir=in action=allow protocol=TCP localport=8766
+   ```
+2. **Em cada PC do grupo** (só precisa de Java 17+, não de Maven): copiar `target/tpf-replica.jar` e correr
+   ```
+   java -jar tpf-replica.jar <nome> ws://<IP do líder>:8766 <quotaBytes> <token>
+   ```
+   com um nome diferente por pessoa e um token de `/replica-token` para cada uma (enviado por mensagem privada). Nas vezes seguintes, sem token.
+3. **Rede:** todos na mesma rede local. Redes como a eduroam costumam isolar os clientes (não deixam um portátil ligar a outro); nesse caso, usar o hotspot de um telemóvel, ou uma VPN de grupo como o Tailscale (cada um instala, entra na mesma conta/rede, e usa-se o IP `100.x.y.z` do líder no lugar do IP local).
+4. **Relógios:** os tempos que decidem estados (HB, SUSPEITA/MORTA, token, ACK) são todos medidos no líder, por isso relógios desacertados entre computadores não afetam o funcionamento; só o atraso usado para ordenar os `FETCH` fica menos preciso.
+
+Testado com o líder num portátil e a réplica a ligar pelo IP da rede local (`ws://192.168.x.y:<porto>`): `REPLICA … registada`, `LIGADA … autenticada (Ed25519) de /192.168.x.y`.
+
 ### Classes
 
 | Classe | Projeto | Papel (E2-04) |
